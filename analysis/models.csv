@@ -41,9 +41,9 @@ covariates_family,14,5,L0|L1,total|content_classes,core,,family,main,two_stage,,
 negative_controls,14,5,L3,total|content_classes,negative_control,,1,main,two_stage,,prereg_secondary,FALSE,Outcomes that precede any screen use; where 3 or more datasets support them
 sens_mad_exposure,14,5,L0|L1,total|content_classes,core,,1,main,two_stage,mad_exposure,prereg_secondary,FALSE,The prereg's 3-MAD rule on non-zero exposure values
 sens_mad_outcome,14,5,L0|L1,total|content_classes,core,,1,main,two_stage,mad_outcome,prereg_secondary,FALSE,The prereg's 3-MAD rule on scale scores within unit
-sens_total_partial_excluded,14,5,L0|L1,total,core,,1,main,two_stage,total_partial_excluded,prereg_secondary,FALSE,Tier 1 without the units whose total is a partial item standing in for one or a sum standing in for a partial item (`total_source` of `dedicated_partial` or `summed_for_partial`; DR-0013)
-sens_other_partial_excluded,14,5,L0|L1,content_classes,core,,1,main,two_stage,other_partial_excluded,prereg_secondary,FALSE,The adjusted content model without the units whose rest of screen use is a partial item less the class (`total_source` of `dedicated_partial`); a sum standing in for a partial item gives an ordinary rest and stays (DR-0013)
-sens_total_dedicated,14,5,L0|L1,total,core,,1,main,two_stage,total_dedicated_only,prereg_secondary,FALSE,Tier 1 on dedicated total items only
+sens_total_partial_excluded,14,5,L0|L1,total,core,,1,main,two_stage,total_partial_excluded,prereg_secondary,TRUE,Tier 1 without the units whose total is a partial item standing in for one or a sum standing in for a partial item (`total_source` of `dedicated_partial` or `summed_for_partial`; DR-0013)
+sens_other_partial_excluded,14,5,L0|L1,content_classes,core,,1,main,two_stage,other_partial_excluded,prereg_secondary,TRUE,The adjusted content model without the units whose rest of screen use is a partial item less the class (`total_source` of `dedicated_partial`); a sum standing in for a partial item gives an ordinary rest and stays (DR-0013)
+sens_total_dedicated,14,5,L0|L1,total,core,,1,main,two_stage,total_dedicated_only,prereg_secondary,TRUE,Tier 1 on dedicated total items only
 sens_total_class_average,14,5,L0|L1,content_classes,core,,1,main,two_stage,total_as_class_average,prereg_secondary,FALSE,Tier 1 as a stage 2 average across content classes in place of summing
 sens_total_over_24_excluded,14,5,L0|L1,total,core,,1,main,two_stage,total_over_24_excluded,prereg_secondary,FALSE,Summed totals over 24 hours excluded in place of capped
 sens_implausible_retained,14,5,L0|L1,total|content_classes,core,,1,implausible_retained,two_stage,implausible_retained,prereg_secondary,FALSE,Implausible values kept
@@ -51,7 +51,7 @@ sens_family_by_datasets,14,5,L0,total|content_classes,core,,1,main,two_stage,fam
 sens_complete_case,14,5,L0|L1,total|content_classes,core,,1,main,two_stage,complete_case,prereg_secondary,TRUE,The primary models with no imputation
 sens_team_excluded,14,5,L0|L1,total|content_classes,core,,1,team_excluded,two_stage,team_excluded,prereg_secondary,FALSE,Team-contributed datasets excluded (`team_contributed` in analysis/datasets.csv); no dataset in the report's manifest is team-contributed so it is not run for the report and is run for the publications if any is by then
 sens_fixed_study,14,5,L0|L1,total|content_classes,core,,1,main,two_stage,fixed_study,prereg_secondary,FALSE,Study as a fixed effect in place of random
-sens_leave_one_out,14,5,L0,total|content_classes,core,,1,main,two_stage,leave_one_dataset_out,prereg_secondary,FALSE,Each headline estimate without each dataset in turn and without each of the five largest
+sens_leave_one_out,14,5,L0,total|content_classes,core,,1,main,two_stage,leave_one_dataset_out,prereg_secondary,TRUE,Each headline estimate without each dataset in turn and without each of the five largest
 sens_compatible_only,14,5,L0|L1,total|content_classes,core,,1,main,two_stage,compatible_only,prereg_secondary,FALSE,Rows mapped as compatible only; where 5 or more datasets remain
 sens_unweighted,14,5,L0|L1,total|content_classes,core,,1,main,two_stage,unweighted,prereg_secondary,FALSE,No survey weights
 sens_continuous_exposure,14,5,L0|L1,total|content_classes,core,,1,continuous_exposure,two_stage,continuous_exposure_only,prereg_secondary,FALSE,Continuous exposure measures only
@@ -59,7 +59,7 @@ sens_top_band,14,5,L0|L1,total|content_classes,core,,1,main,two_stage,top_band_s
 sens_all_arms,14,5,L0|L1,total|content_classes,core,,1,all_arms,two_stage,all_arms,prereg_secondary,FALSE,All trial arms with an arm covariate
 sens_year_fallback_excluded,14,5,L0|L1,total|content_classes,core,,1,year_recorded,two_stage,year_fallback_excluded,prereg_secondary,FALSE,Units whose collection year came from the publication fallback excluded; applies to year_trend first
 sens_reporter,14,5,L1,total|content_classes,core,reporter,1,main,stage2_moderator,same_or_cross_reporter,prereg_secondary,TRUE,Same reporter for screen use and outcome against different reporters
-sens_binary_excluded,14,5,L0|L1,total|content_classes,core,,1,main,two_stage,binary_rows_excluded,prereg_secondary,FALSE,Binary and short ordinal rows left out of pooling
+sens_binary_excluded,14,5,L0|L1,total|content_classes,core,,1,main,two_stage,binary_rows_excluded,prereg_secondary,TRUE,Binary and short ordinal rows left out of pooling
 sens_weekday_only,14,5,L0|L1,total|content_classes,core,,1,main,two_stage,weekday_rows,prereg_secondary,FALSE,The weekday rows in datasets that record weekdays only
 sens_curve_observed_exposure,14,5,L0,total|content_classes,core,,1,main,curve,observed_exposure_only,prereg_secondary,FALSE,Curves on observed exposure values only
 sens_plausible_values,14,5,L1,total|content_classes,core,,1,main,two_stage,all_plausible_values,prereg_secondary,FALSE,All plausible values in the largest dataset; only if literacy or numeracy become headline results

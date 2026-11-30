@@ -544,6 +544,24 @@ analysis_targets <- function(harmonise_plan) {
       ))
     )
   }
+  # A sensitivity analysis that pools a subset of the fitted slopes again
+  # (`select_variant_slopes()`), so it adds no stage 1 fitting. `main` is
+  # the tree pooled from all of the slopes.
+  variant_tree <- function(name, variant, slopes, main) {
+    targets::tar_target_raw(
+      name,
+      bquote(pool_variant_tree(
+        .(slopes),
+        .(variant),
+        .(main),
+        described_units,
+        outcome_registry,
+        slope_correlations_all,
+        settings_tree
+      ))
+    )
+  }
+  primary_slopes <- quote(stage1_imputed_all[stage1_imputed_all$tier %in% 1L, ])
   reviews <- function(name, part) bind(name, "prepared_review", part)
   combined <- list(
     tarchetypes::tar_combine_raw(
@@ -912,6 +930,60 @@ analysis_targets <- function(harmonise_plan) {
         settings_tree
       ))
     ),
+    variant_tree(
+      "tree_total_partial_excluded",
+      "total_partial_excluded",
+      primary_slopes,
+      quote(tree_imputed)
+    ),
+    variant_tree(
+      "tree_total_dedicated",
+      "total_dedicated_only",
+      primary_slopes,
+      quote(tree_imputed)
+    ),
+    variant_tree(
+      "tree_other_partial_excluded",
+      "other_partial_excluded",
+      quote(stage1_other_imputed_all),
+      quote(tree_other_imputed)
+    ),
+    variant_tree(
+      "tree_binary_excluded",
+      "binary_rows_excluded",
+      primary_slopes,
+      quote(tree_imputed)
+    ),
+    # Each headline estimate without each dataset in turn: one branch per
+    # exposure, since every one pools its families many times over.
+    targets::tar_target_raw(
+      "leave_one_out_exposures",
+      quote(unique(model_cells$exposure[
+        model_cells$model_name %in% "sens_leave_one_out"
+      ]))
+    ),
+    targets::tar_target_raw(
+      "leave_one_out",
+      quote(pool_leave_one_out(
+        stage1_imputed_all[
+          stage1_imputed_all$tier %in%
+            1L &
+            stage1_imputed_all$exposure %in% leave_one_out_exposures,
+        ],
+        outcome_registry,
+        slope_correlations_all,
+        settings_tree
+      )),
+      pattern = quote(map(leave_one_out_exposures))
+    ),
+    targets::tar_target_raw(
+      "leave_one_out_summary",
+      quote(summarise_leave_one_out(
+        leave_one_out,
+        tree_imputed,
+        data_manifest
+      ))
+    ),
     # One table of every model built so far, with p, q and equivalence
     # tests. Before the freeze it holds development results only. The
     # models are fitted on imputed data, with the primary models and the
@@ -956,6 +1028,25 @@ analysis_targets <- function(harmonise_plan) {
             ),
             model_name = "sens_complete_case"
           ),
+          label_models(
+            tree_total_partial_excluded,
+            model_cells,
+            "sens_total_partial_excluded"
+          ),
+          label_models(
+            tree_total_dedicated,
+            model_cells,
+            "sens_total_dedicated"
+          ),
+          dplyr::mutate(
+            tree_other_partial_excluded,
+            model_name = "sens_other_partial_excluded"
+          ),
+          label_models(
+            tree_binary_excluded,
+            model_cells,
+            "sens_binary_excluded"
+          ),
           longitudinal_development$tree,
           label_moderation(
             tree_sex_imputed,
@@ -987,6 +1078,14 @@ analysis_targets <- function(harmonise_plan) {
         frozen = bp_specification_frozen(),
         tests = moderator_tests(moderation_development, trend_development),
         seen = development_cells
+      ))
+    ),
+    # The robustness table: each sensitivity row beside its main row.
+    targets::tar_target_raw(
+      "sensitivity_comparison",
+      quote(compare_sensitivity(
+        results_development,
+        sensitivity_pairs(model_spec)
       ))
     ),
     tarchetypes::tar_combine_raw(
