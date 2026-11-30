@@ -4,8 +4,10 @@
 #' covariance (`tree_covariance()`) and slopes varying between datasets,
 #' between a dataset's units and, where a unit gives several slopes, between
 #' a unit's slopes. A level is included only when it has more members than
-#' the one above it. The default optimiser is tried first and a second one
-#' where it does not converge.
+#' the one above it. The default optimiser is tried first, then a second
+#' and a third where the one before does not converge. The third,
+#' Nelder-Mead, uses no derivatives, and converges where the variances sit
+#' at zero and the first two stop at their iteration limits.
 #'
 #' @param effects Rows from `tree_effects()`.
 #' @param correlations See `tree_covariance()`.
@@ -45,7 +47,7 @@ fit_tree_model <- function(
     arguments$mods <- mods
   }
   fit <- NULL
-  for (optimiser in c("nlminb", "BFGS")) {
+  for (optimiser in c("nlminb", "BFGS", "Nelder-Mead")) {
     arguments$control <- list(optimizer = optimiser)
     fit <- tryCatch(
       do.call(metafor::rma.mv, arguments),

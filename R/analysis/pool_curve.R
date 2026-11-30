@@ -321,7 +321,33 @@ read_curve_thresholds <- function(curve, reference, settings, higher_is = NA) {
   list(sure = any(sure), conservative = conservative, central = central)
 }
 
+#' The fewest datasets behind a threshold
+#'
+#' An hour is interpretable with the minimum number of datasets for any
+#' pooled estimate, which is fewer than a curve needs as a whole
+#' (`curve_min_datasets`), so a threshold can rest on hours that only a
+#' few datasets reach. This counts the datasets supporting the threshold's
+#' hour and each later interpretable hour, the hours the threshold and
+#' whether it holds are read from, and gives the fewest, so that a report
+#' can flag a threshold read where support is thin.
+#'
+#' @param curve A pooled curve by hour, from `pool_curve()`.
+#' @param hours A threshold from the curve's summary, or NA.
+#' @return The fewest datasets supporting an interpretable hour from the
+#'   threshold on; NA without a threshold.
+curve_threshold_support <- function(curve, hours) {
+  if (is.na(hours)) {
+    return(NA_integer_)
+  }
+  from <- curve$interpretable & curve$hours >= hours
+  as.integer(min(curve$k_datasets_support[from]))
+}
+
 #' Pooled curves for every cell in a table of stage 1 curves
+#'
+#' Each summary also has `threshold_k_datasets_min` and
+#' `threshold_central_k_datasets_min`, the fewest datasets supporting an
+#' hour its threshold is read from (`curve_threshold_support()`).
 #'
 #' @param curves Rows of `fit_stage1_curves()` for any number of cells.
 #' @param settings From `analysis_settings()`.
@@ -349,6 +375,14 @@ pool_curve_cells <- function(
   cells <- split(curves, paste(curves$exposure, curves$outcome, sep = "\r"))
   pooled <- lapply(cells, function(cell) {
     out <- pool_curve(cell, settings, direction_of(cell$outcome[1]))
+    out$summary$threshold_k_datasets_min <- curve_threshold_support(
+      out$curve,
+      out$summary$threshold_hours
+    )
+    out$summary$threshold_central_k_datasets_min <- curve_threshold_support(
+      out$curve,
+      out$summary$threshold_central_hours
+    )
     label <- function(table) {
       table$exposure <- rep(cell$exposure[1], nrow(table))
       table$outcome <- rep(cell$outcome[1], nrow(table))

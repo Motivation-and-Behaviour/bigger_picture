@@ -1111,6 +1111,8 @@ test_that("results are labelled, tested and adjusted in one table", {
   expect_true(out$prediction_supported[3])
   expect_true(all(is.na(out$prediction_supported[out$level != "L0"])))
   expect_true(is.na(adjusted$prediction_supported))
+  # A family that was not estimated is neither supported nor unsupported.
+  expect_true(is.na(out$prediction_supported[out$family == "cognition"]))
   expect_equal(
     out$rating_label[out$family == "cognition"],
     "not rated: not estimated"

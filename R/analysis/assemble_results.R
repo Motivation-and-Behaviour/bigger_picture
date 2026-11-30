@@ -20,7 +20,8 @@
 #'   `k_total`, and `equivalent`, TRUE where that is below 0.05;
 #' - `prediction_supported`, for the family estimate of a primary model:
 #'   whether its q-value is below 0.05 in the predicted direction, or, for
-#'   a prediction of no association, whether it is `equivalent`.
+#'   a prediction of no association, whether it is `equivalent`. NA where
+#'   the family was not estimated or has too few studies to say.
 #'
 #' Estimates at L0 to L2 are in SD per hour and aligned, positive where
 #' more screen use goes with a better outcome, so a predicted `negative`
@@ -315,7 +316,12 @@ assemble_results <- function(
   # estimate of its primary model: a predicted direction with a q-value
   # below 0.05, or a prediction of no association shown equivalent. The
   # rating describes the size; this says whether the prediction held.
-  family_test <- !is.na(out$prediction) & out$level %in% "L0" & !thin
+  # A family that was not estimated says nothing either way, like one with
+  # too few studies to say.
+  family_test <- !is.na(out$prediction) &
+    out$level %in% "L0" &
+    !thin &
+    !is.na(out$estimate)
   # A prediction that the association is stronger for girls, or for
   # children of lower socioeconomic position, is that the first group's
   # aligned slope is the lower of the two: a negative difference (DR-0021).
