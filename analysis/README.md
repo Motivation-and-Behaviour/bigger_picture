@@ -148,6 +148,9 @@ Each per-dataset target reads that dataset's harmonised table and its one-row `d
 | `tree_sex_imputed`, `tree_ses_imputed` | Those differences pooled up the outcome tree as slopes are; `label_moderation()` names each row's model in the results, where a difference is tested and never put in the impact bands |
 | `stage2_imputed`, `tree_imputed`, `tree_imputed_tier2`, `tree_imputed_tier3`, `tree_other_imputed` | Those slopes pooled across datasets and up the outcome tree |
 | `panel_pairs_<key>`, `panel_pairs_all` | For each panel and pair of successive waves, the children kept and how the screen use and age of those who stay differ from those who leave (DR-0018); no outcome is read |
+| `tree_total_partial_excluded`, `tree_total_dedicated`, `tree_other_partial_excluded`, `tree_binary_excluded` | Sensitivity analyses that pool a subset of the fitted slopes again (`select_variant_slopes()`), with a `no slope left` row where the variant empties a row of the main model |
+| `leave_one_out`, `leave_one_out_summary` | Each headline family estimate without each dataset in turn, and how far it moves: these fits are not tests, so they are not rows of the results table and are not counted in the false discovery rate procedure |
+| `sensitivity_comparison` | Each sensitivity row beside the row of the model it varies, with `affected` saying whether the variant changed anything in that row |
 | `results_development` | Every model built so far in one table: estimate, interval, p, tiered q with its K (DR-0017), the 1 against 4 hours contrast, the equivalence test and the preregistered prediction |
 | `year_moderation_development` | Whether the slopes differ by collection year, on the development cells |
 | `dataset_table` | One row per dataset, by number, with its citation keys from `references/` |

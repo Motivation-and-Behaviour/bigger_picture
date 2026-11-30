@@ -1135,3 +1135,274 @@ test_that("moderator tests become rows the results table can count", {
   expect_equal(none$status, "too few datasets or years")
   expect_equal(nrow(moderator_tests(NULL, NULL)), 0)
 })
+
+test_that("a sensitivity analysis keeps the slopes its variant names", {
+  units <- tibble::tibble(
+    unit = c("a|1", "a|2", "b|1", "c|1"),
+    total_source = c(
+      "dedicated",
+      "dedicated_partial",
+      "summed",
+      "summed_for_partial"
+    )
+  )
+  slopes <- tibble::tibble(
+    unit = rep(units$unit, 2),
+    exposure = rep(c("total_screen", "st_watch"), each = 4),
+    status = "fitted",
+    effect_measure = rep(c("sd_per_hour", "log_odds_per_hour"), 4),
+    other_from = rep(
+      c(
+        "dedicated: st_total",
+        "dedicated_partial: st_total",
+        "summed_for_partial: st_watch|st_game",
+        NA
+      ),
+      2
+    )
+  )
+  kept <- function(variant) {
+    out <- select_variant_slopes(slopes, variant, units)
+    paste(out$exposure, out$unit)
+  }
+  watch <- paste("st_watch", units$unit)
+  # The variants of the total leave the other exposures as they are.
+  expect_equal(
+    kept("total_partial_excluded"),
+    c("total_screen a|1", "total_screen b|1", watch)
+  )
+  expect_equal(kept("total_dedicated_only"), c("total_screen a|1", watch))
+  # A sum standing in for a partial item gives an ordinary rest and stays.
+  expect_equal(
+    kept("other_partial_excluded"),
+    paste(rep(c("total_screen", "st_watch"), each = 3), units$unit[-2])
+  )
+  expect_equal(
+    kept("binary_rows_excluded"),
+    paste(rep(c("total_screen", "st_watch"), each = 2), units$unit[c(1, 3)])
+  )
+  expect_error(select_variant_slopes(slopes, "nothing", units), "unknown")
+  expect_error(
+    select_variant_slopes(slopes, "total_dedicated_only"),
+    "needs `units`"
+  )
+  # A fitted slope that cannot be placed is an error, not a quiet drop.
+  expect_error(
+    select_variant_slopes(slopes, "total_dedicated_only", units[-1, ]),
+    "no `total_source`"
+  )
+  blank <- slopes
+  blank$effect_measure[1] <- NA
+  expect_error(
+    select_variant_slopes(blank, "binary_rows_excluded"),
+    "no `effect_measure`"
+  )
+  # Every variant is a row of the model list.
+  spec <- read_model_spec(file.path(repo_root, bp_models_path()))
+  expect_true(all(bp_slope_variants() %in% spec$variant))
+})
+
+# A registry of one family with two specific outcomes, and slopes for it.
+loo_registry <- function() {
+  list(
+    tree = tibble::tibble(
+      node = c("fam", "n1", "n2"),
+      parent = c(NA, "fam", "fam"),
+      level = c("L0", "L1", "L1")
+    ),
+    rows = tibble::tibble(
+      variable_name = c("a", "b", "alone"),
+      node = c("n1", "n2", NA),
+      informant = c("self", "self", "self"),
+      direction = "higher_better",
+      synthesis = c(TRUE, TRUE, FALSE)
+    )
+  )
+}
+loo_slopes <- function(outcome, seed, k = 8, exposure = "st_watch") {
+  out <- tree_slopes(k, -0.05, outcome, NA, seed)
+  out$node <- NULL
+  out$exposure <- exposure
+  out$effect_measure <- "sd_per_hour"
+  out$status <- "fitted"
+  out
+}
+
+test_that("a variant's tree says which rows it left with no slope", {
+  registry <- loo_registry()
+  stage1 <- dplyr::bind_rows(loo_slopes("a", 41), loo_slopes("b", 42))
+  stage1$effect_measure[stage1$outcome == "b"] <- "log_odds_per_hour"
+  stage1$other_from <- NA_character_
+  main <- pool_tree(stage1, registry)
+  tree <- pool_variant_tree(
+    stage1,
+    "binary_rows_excluded",
+    main,
+    NULL,
+    registry
+  )
+  expect_equal(nrow(tree), nrow(main))
+  gone <- tree[tree$node %in% "n2", ]
+  expect_equal(unique(gone$status), "no slope left")
+  expect_true(all(is.na(gone$estimate)))
+  expect_equal(
+    tree$estimate[tree$level == "L1" & tree$node %in% "n1"],
+    main$estimate[main$level == "L1" & main$node %in% "n1"]
+  )
+  # Nothing is added where the variant removes nothing.
+  same <- pool_variant_tree(
+    stage1,
+    "other_partial_excluded",
+    main,
+    NULL,
+    registry
+  )
+  expect_equal(same$estimate, main$estimate)
+})
+
+test_that("leaving a dataset out pools the family again without it", {
+  registry <- loo_registry()
+  stage1 <- dplyr::bind_rows(
+    loo_slopes("a", 41),
+    loo_slopes("b", 42),
+    # A second exposure, a row that does not pool, and a specific outcome
+    # held by three datasets only, which one removal takes under the
+    # minimum.
+    loo_slopes("a", 43, exposure = "st_game"),
+    loo_slopes("b", 44, k = 3, exposure = "st_game"),
+    loo_slopes("alone", 45, k = 9),
+    # A third exposure whose family is one specific outcome throughout.
+    loo_slopes("a", 46, exposure = "st_comp")
+  )
+  # One dataset pulls the first family away from the rest.
+  pulls <- stage1$dataset_id == "d01" & stage1$exposure == "st_watch"
+  stage1$estimate[pulls] <- 0.6
+  stage1$se[pulls] <- 0.02
+  full <- pool_tree(stage1, registry)
+  left_out <- pool_leave_one_out(stage1, registry)
+  watch <- left_out[left_out$exposure == "st_watch", ]
+  # The ninth dataset has only the row that does not pool, so is not left
+  # out.
+  expect_equal(watch$left_out, sprintf("d%02d", 1:8))
+  expect_equal(unique(watch$k_datasets), 7)
+  by_hand <- pool_tree(
+    stage1[stage1$dataset_id != "d03" & stage1$exposure == "st_watch", ],
+    registry
+  )
+  expect_equal(
+    watch$estimate[watch$left_out == "d03"],
+    by_hand$estimate[by_hand$level == "L0"]
+  )
+  sizes <- tibble::tibble(
+    dataset_id = sprintf("d%02d", 1:9),
+    participants = c(900, 100, 100, 100, 100, 100, 100, 800, 850)
+  )
+  summary <- summarise_leave_one_out(left_out, full, sizes, largest = 3L)
+  expect_equal(summary$exposure, c("st_comp", "st_game", "st_watch"))
+  expect_equal(summary$nodes_changed[summary$exposure == "st_comp"], 0L)
+  first <- summary[summary$exposure == "st_watch", ]
+  expect_equal(first$k_left_out, 8L)
+  expect_equal(first$most_influential, "d01")
+  expect_true(first$most_influential_is_large)
+  # Two of the three largest give the family a slope; the third does not.
+  expect_equal(first$largest_in_family, 2L)
+  full_row <- full[full$level == "L0" & full$exposure == "st_watch", ]
+  expect_equal(first$estimate, full_row$estimate)
+  expect_equal(
+    first$estimate_min,
+    watch$estimate[watch$left_out == "d01"]
+  )
+  # Counted by hand from the fits themselves.
+  pooled <- watch$status == "pooled"
+  expect_equal(first$not_pooled, sum(!pooled))
+  expect_equal(
+    first$sign_changes,
+    sum(sign(watch$estimate[pooled]) != sign(full_row$estimate))
+  )
+  expect_gte(first$sign_changes, 1L)
+  clear <- function(rows) {
+    rows$status == "pooled" & (rows$ci_low > 0 | rows$ci_high < 0)
+  }
+  expect_equal(
+    first$interval_changes,
+    sum(clear(watch)[pooled] != clear(full_row))
+  )
+  expect_equal(first$nodes_changed, 0L)
+  # Leaving out one of the three datasets of a specific outcome takes it
+  # under the minimum, so the family averages one specific outcome fewer.
+  second <- summary[summary$exposure == "st_game", ]
+  expect_equal(second$nodes_changed, 3L)
+  # Each fit is compared with its own family's full fit: the other
+  # family's count of specific outcomes is not a match.
+  game <- left_out[left_out$exposure == "st_game", ]
+  full_game <- full[full$level == "L0" & full$exposure == "st_game", ]
+  expect_equal(second$nodes_changed, sum(game$k_nodes != full_game$k_nodes))
+  expect_equal(
+    second$headline_changes,
+    sum(game$headline != full_game$headline)
+  )
+  # No full estimate to compare with: the changes are unknown, not none.
+  none <- full
+  none$estimate <- NA_real_
+  blank <- summarise_leave_one_out(left_out, none, sizes)
+  expect_true(all(is.na(blank$sign_changes)))
+  expect_true(all(is.na(blank$interval_changes)))
+  expect_true(all(is.na(blank$largest_changes)))
+  # None of the largest datasets in the family: not "none changed".
+  far <- sizes
+  far$dataset_id <- paste0("x", far$dataset_id)
+  expect_true(all(is.na(
+    summarise_leave_one_out(left_out, full, far)$largest_changes
+  )))
+  expect_equal(nrow(pool_leave_one_out(stage1[0, ], registry)), 0)
+})
+
+test_that("a sensitivity row is set beside its main row, affected or not", {
+  row <- function(model, exposure, level, node, estimate, status = "pooled") {
+    tibble::tibble(
+      model_name = model,
+      exposure = exposure,
+      level = level,
+      family = "fam",
+      node = node,
+      estimate = estimate,
+      se = 0.01,
+      ci_low = estimate - 0.02,
+      ci_high = estimate + 0.02,
+      status = status,
+      q = 0.01
+    )
+  }
+  results <- dplyr::bind_rows(
+    row("tier1_total", "total_screen", "L0", NA, -0.05),
+    row("tier2_content", "st_watch", "L0", NA, -0.04),
+    row("tier2_content", "st_watch", "L1", "n1", -0.03),
+    row("tier2_content", "st_watch", "L2", "n1", -0.03),
+    row("sens_x", "total_screen", "L0", NA, -0.05),
+    row("sens_x", "st_watch", "L0", NA, -0.02),
+    row("sens_x", "st_watch", "L1", "n1", NA, "no slope left"),
+    row("sens_x", "st_game", "L0", NA, 0.01)
+  )
+  pairs <- tibble::tibble(
+    model_name = "sens_x",
+    main_model = list(c("tier1_total", "tier2_content"))
+  )
+  out <- compare_sensitivity(results, pairs)
+  expect_equal(nrow(out), 4)
+  expect_equal(out$affected, c(FALSE, TRUE, TRUE, NA))
+  expect_equal(out$main_model[1:2], c("tier1_total", "tier2_content"))
+  expect_equal(out$shift[2], 2)
+  expect_true(out$same_sign[2])
+  expect_true(is.na(out$main_estimate[4]))
+  # The pairs come from the model list: built two-stage `sens_*` rows.
+  spec <- read_model_spec(file.path(repo_root, bp_models_path()))
+  listed <- sensitivity_pairs(spec)
+  expect_true(all(grepl("^sens_", listed$model_name)))
+  expect_equal(
+    listed$main_model[[match(
+      "sens_other_partial_excluded",
+      listed$model_name
+    )]],
+    "tier2_content_adjusted"
+  )
+})
