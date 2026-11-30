@@ -453,6 +453,24 @@ test_that("every cell gets its pooled curve, with its row's direction", {
     "lower outcome"
   )
   expect_equal(nrow(pool_curve_cells(NULL)$summaries), 0)
+  # Each threshold comes with the fewest datasets behind the hours it is
+  # read from: its own hour and the later interpretable ones.
+  curve <- pooled$curves[pooled$curves$outcome == "a", ]
+  summary <- pooled$summaries[1, ]
+  from <- curve$interpretable & curve$hours >= summary$threshold_hours
+  expect_true(any(from))
+  expect_equal(
+    summary$threshold_k_datasets_min,
+    min(curve$k_datasets_support[from])
+  )
+  thin <- tibble::tibble(
+    hours = c(1, 2, 3, 4),
+    interpretable = c(TRUE, TRUE, TRUE, FALSE),
+    k_datasets_support = c(6L, 5L, 3L, 1L)
+  )
+  expect_equal(curve_threshold_support(thin, 2), 3L)
+  expect_equal(curve_threshold_support(thin, 1), 3L)
+  expect_true(is.na(curve_threshold_support(thin, NA_real_)))
 })
 
 test_that("the simulation rebuilds outcomes on the real hours and scores them", {
