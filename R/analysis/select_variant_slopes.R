@@ -20,7 +20,9 @@
 #'   its own, and counts where every row it was built from in the unit is
 #'   mapped as compatible. An outcome row the analysis derives from other
 #'   rows has no mapping either, and counts on the same rule: where the
-#'   dataset maps every row it is derived from as compatible.
+#'   dataset maps every row it is derived from as compatible;
+#' - `year_fallback_excluded`: without the datasets whose collection year
+#'   is a publication's (`read_publication_years()`).
 #'
 #' Slopes of other exposures than the variant is about are returned
 #' unchanged for the two variants of the total. A fitted slope whose unit
@@ -38,6 +40,8 @@
 #'   `list_total_items()`, for `compatible_only`.
 #' @param derivations The derivation rules, from `read_derivations()`, for
 #'   `compatible_only`; NULL where no outcome row is derived.
+#' @param excluded_datasets The dataset IDs to leave out, for
+#'   `year_fallback_excluded`.
 #' @return The rows of `estimates` the variant keeps.
 select_variant_slopes <- function(
   estimates,
@@ -45,7 +49,8 @@ select_variant_slopes <- function(
   units = NULL,
   mapping_status = NULL,
   total_items = NULL,
-  derivations = NULL
+  derivations = NULL,
+  excluded_datasets = NULL
 ) {
   fail <- function(...) {
     stop("select_variant_slopes(): ", ..., call. = FALSE)
@@ -124,6 +129,12 @@ select_variant_slopes <- function(
   keep <- switch(
     variant,
     compatible_only = compatible(),
+    year_fallback_excluded = {
+      if (is.null(excluded_datasets)) {
+        fail("`year_fallback_excluded` needs `excluded_datasets`.")
+      }
+      !estimates$dataset_id %in% as.character(excluded_datasets)
+    },
     total_partial_excluded = !total |
       total_source() %in% c("dedicated", "summed"),
     total_dedicated_only = !total | total_source() %in% "dedicated",
@@ -148,7 +159,8 @@ bp_slope_variants <- function() {
     "total_dedicated_only",
     "other_partial_excluded",
     "binary_rows_excluded",
-    "compatible_only"
+    "compatible_only",
+    "year_fallback_excluded"
   )
 }
 
@@ -167,7 +179,7 @@ bp_slope_variants <- function() {
 #' @param estimates Stage 1 rows, from `fit_stage1()`.
 #' @param variant One of `bp_slope_variants()`.
 #' @param main Rows of `pool_tree()` on all of `estimates`.
-#' @param units,mapping_status,total_items,derivations,outcome_registry,correlations,settings
+#' @param units,mapping_status,total_items,derivations,excluded_datasets,outcome_registry,correlations,settings
 #'   As for `select_variant_slopes()` and `pool_tree()`.
 #' @param min_datasets The fewest datasets a specific outcome is pooled
 #'   from, where the variant asks for more than the tree's own minimum.
@@ -183,7 +195,8 @@ pool_variant_tree <- function(
   mapping_status = NULL,
   total_items = NULL,
   min_datasets = NULL,
-  derivations = NULL
+  derivations = NULL,
+  excluded_datasets = NULL
 ) {
   if (!is.null(min_datasets)) {
     settings$min_datasets <- min_datasets
@@ -195,7 +208,8 @@ pool_variant_tree <- function(
       units,
       mapping_status,
       total_items,
-      derivations
+      derivations,
+      excluded_datasets
     ),
     outcome_registry,
     correlations,

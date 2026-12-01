@@ -14,6 +14,7 @@ They hold dataschema variable names, node labels, dataset IDs and wave labels, w
 | `datasets.csv` | Dataset | `tests/testthat/test-analysis-registry.R` |
 | `deviations.csv` | Departure from the preregistration | `tests/testthat/test-analysis-deviations.R` |
 | `models.csv` | Model family | `read_model_spec()` |
+| `publication_years.csv` | Dataset whose collection year is a publication's (DR-0005, step 4) | `read_publication_years()` |
 | `hypotheses.csv` | Preregistered prediction, by exposure and outcome family | `read_hypotheses()` |
 
 ## When the dataschema changes
@@ -153,6 +154,7 @@ Each per-dataset target reads that dataset's harmonised table and its one-row `d
 | `tree_compatible_only`, `tree_fixed_study`, `tree_class_average` | Three more sensitivity analyses pooled from the fitted slopes: rows mapped as compatible only, where five or more datasets remain; study as a fixed effect, the common-effect model with no variation between datasets, units or slopes and robust standard errors; and the total as the plain average of a unit's content-class slopes (`average_class_slopes()`), with the default correlation between them |
 | `moderation_family` | The study-level moderators within a family across its specific outcomes: a level's datasets counted only in specific outcomes that hold another compared level, and the levels tested equal with the jackknife form of the robust variance |
 | `longitudinal_by_lag` | The lagged and within-child slopes regressed on the years between waves, for each family (`trend_by_lag()`) |
+| `publication_years`, `tree_year_recorded`, `trend_year_recorded`, `year_trend_comparison` | The datasets whose collection year is a publication's (`publication_years.csv`; DR-0005, step 4), the main models pooled without them, and the year trend without them set beside the trend from every dataset; the trend comparison is not a set of new tests and is not in the results table |
 | `leave_one_out`, `leave_one_out_summary` | Each headline family estimate without each dataset in turn, and how far it moves: these fits are not tests, so they are not rows of the results table and are not counted in the false discovery rate procedure |
 | `sensitivity_comparison` | Each sensitivity row beside the row of the model it varies, with `affected` saying whether the variant changed anything in that row |
 | `results_development` | Every model built so far in one table: estimate, interval, p, tiered q with its K (DR-0017), the 1 against 4 hours contrast, the equivalence test and the preregistered prediction |

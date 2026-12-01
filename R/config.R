@@ -148,6 +148,10 @@ bp_derivations_path <- function() {
   fs::path(bp_analysis_dir(), "derivations.csv")
 }
 
+bp_publication_years_path <- function() {
+  fs::path(bp_analysis_dir(), "publication_years.csv")
+}
+
 bp_deviations_path <- function() {
   fs::path(bp_analysis_dir(), "deviations.csv")
 }

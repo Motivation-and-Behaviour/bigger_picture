@@ -191,6 +191,18 @@ analysis_targets <- function(harmonise_plan) {
         quote(read_series_breaks(series_breaks_file, exposure_registry))
       ),
       targets::tar_target_raw(
+        "publication_years_file",
+        quote(bp_publication_years_path()),
+        format = "file"
+      ),
+      targets::tar_target_raw(
+        "publication_years",
+        quote(read_publication_years(
+          publication_years_file,
+          analysis_datasets
+        ))
+      ),
+      targets::tar_target_raw(
         "onestage_cell",
         quote(check_onestage_cell(settings$onestage_cell, development_cells))
       ),
@@ -983,6 +995,20 @@ analysis_targets <- function(harmonise_plan) {
         derivations = derivation_registry
       ))
     ),
+    # Without the datasets whose collection year is a publication's.
+    targets::tar_target_raw(
+      "tree_year_recorded",
+      bquote(pool_variant_tree(
+        .(primary_slopes),
+        "year_fallback_excluded",
+        tree_imputed,
+        described_units,
+        outcome_registry,
+        slope_correlations_all,
+        settings_tree,
+        excluded_datasets = publication_years$dataset_id
+      ))
+    ),
     # Study as a fixed effect: one mean across datasets.
     targets::tar_target_raw(
       "tree_fixed_study",
@@ -1111,6 +1137,11 @@ analysis_targets <- function(harmonise_plan) {
             "sens_compatible_only"
           ),
           label_models(tree_fixed_study, model_cells, "sens_fixed_study"),
+          label_models(
+            tree_year_recorded,
+            model_cells,
+            "sens_year_fallback_excluded"
+          ),
           dplyr::mutate(
             tree_class_average,
             model_name = "sens_total_class_average"
@@ -1214,6 +1245,24 @@ analysis_targets <- function(harmonise_plan) {
         slope_correlations_all,
         utils::modifyList(settings_model, settings_tree)
       ))
+    ),
+    # The same trend without the datasets whose year is a publication's,
+    # which are the least certain years, and the two side by side.
+    targets::tar_target_raw(
+      "trend_year_recorded",
+      quote(trend_tree(
+        stage1_all[!stage1_all$dataset_id %in% publication_years$dataset_id, ],
+        described_units,
+        outcome_registry,
+        exposure_registry,
+        series_breaks,
+        slope_correlations_all,
+        utils::modifyList(settings_model, settings_tree)
+      ))
+    ),
+    targets::tar_target_raw(
+      "year_trend_comparison",
+      quote(compare_year_trends(trend_development, trend_year_recorded))
     ),
     targets::tar_target_raw(
       "year_moderation_development",

@@ -1815,3 +1815,67 @@ test_that("a model's tests are those of the exposures it lists", {
   expect_equal(nrow(keep_model_exposures(tests[0, ], cells)), 0)
   expect_null(keep_model_exposures(NULL, cells))
 })
+
+test_that("the datasets dated by a publication are listed, and can be left out", {
+  datasets <- read_analysis_datasets(
+    file.path(repo_root, bp_analysis_datasets_path())
+  )
+  listed <- read_publication_years(
+    file.path(repo_root, bp_publication_years_path()),
+    datasets
+  )
+  expect_gt(nrow(listed), 0)
+  expect_true(all(listed$dataset_id %in% datasets$dataset_id))
+  path <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("dataset_id,notes", "1,a", "1,b"), path)
+  expect_error(read_publication_years(path), "repeats")
+  writeLines(c("dataset_id,notes", "not_a_dataset,a"), path)
+  expect_error(read_publication_years(path, datasets), "not in datasets.csv")
+
+  slopes <- tibble::tibble(
+    dataset_id = c("1", "2", "3"),
+    unit = c("1|a", "2|a", "3|a"),
+    exposure = "st_watch",
+    status = "fitted",
+    effect_measure = "sd_per_hour",
+    other_from = NA_character_
+  )
+  kept <- select_variant_slopes(
+    slopes,
+    "year_fallback_excluded",
+    excluded_datasets = c(2, 9)
+  )
+  expect_equal(kept$dataset_id, c("1", "3"))
+  expect_error(
+    select_variant_slopes(slopes, "year_fallback_excluded"),
+    "needs `excluded_datasets`"
+  )
+})
+
+test_that("the year trends with and without some datasets are set side by side", {
+  trend <- function(per_decade, k) {
+    tibble::tibble(
+      exposure = c("st_watch", "st_watch"),
+      tree_level = c("L0", "L1"),
+      family = "fam",
+      node = c(NA, "n1"),
+      k_datasets = k,
+      between_per_decade = per_decade,
+      between_ci_low = per_decade - 0.02,
+      between_ci_high = per_decade + 0.02,
+      between_df = 10,
+      between_status = "estimated",
+      status = "fitted"
+    )
+  }
+  main <- trend(c(-0.03, -0.01), 12L)
+  recorded <- trend(c(-0.02, -0.01), 10L)[1, ]
+  out <- compare_year_trends(main, recorded)
+  expect_equal(nrow(out), 2)
+  expect_equal(out$datasets_removed, c(2L, NA))
+  se <- 0.02 / stats::qt(0.975, 10)
+  expect_equal(out$shift[1], 0.01 / se)
+  expect_true(is.na(out$recorded_between_per_decade[2]))
+  expect_equal(nrow(compare_year_trends(main[0, ], recorded)), 0)
+  expect_equal(nrow(compare_year_trends(main, NULL)), 2)
+})
