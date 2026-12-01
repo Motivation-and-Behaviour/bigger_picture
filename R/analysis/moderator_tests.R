@@ -103,3 +103,21 @@ moderator_tests <- function(moderation = NULL, trend = NULL) {
   }
   dplyr::bind_rows(compared, trends)
 }
+
+#' Keep the tests of the exposures each model lists
+#'
+#' The moderator and trend tests are computed for every exposure with
+#' fitted slopes. A model's tests are those of the exposures its row of the
+#' model list names, so the others are left out of the results table and
+#' of its counts.
+#'
+#' @param tests Rows of `moderator_tests()` or `lag_tests()`.
+#' @param model_cells From `expand_model_cells()`.
+#' @return The rows of `tests` whose exposure is one of their model's.
+keep_model_exposures <- function(tests, model_cells) {
+  if (is.null(tests) || nrow(tests) == 0) {
+    return(tests)
+  }
+  listed <- unique(paste(model_cells$model_name, model_cells$exposure))
+  tests[paste(tests$model_name, tests$exposure) %in% listed, ]
+}

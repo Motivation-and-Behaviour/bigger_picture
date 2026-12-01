@@ -82,6 +82,7 @@ pool_tree_group <- function(
   }
 
   tau <- stats::setNames(sqrt(fit$sigma2), levels)
+  fixed_study <- isTRUE(settings$tree_fixed_study)
   estimate <- as.numeric(fit$b[1])
   critical <- stats::qt(0.975, df = robust$df[1])
   half_width <- critical * sqrt(robust$SE[1]^2 + sum(fit$sigma2))
@@ -99,8 +100,9 @@ pool_tree_group <- function(
     tau_dataset = unname(tau["dataset_id"]),
     tau_unit = unname(tau["unit"]),
     tau_row = unname(tau["slope"]),
-    pi_low = estimate - half_width,
-    pi_high = estimate + half_width,
+    # With study as a fixed effect there is no new dataset to predict for.
+    pi_low = if (fixed_study) NA_real_ else estimate - half_width,
+    pi_high = if (fixed_study) NA_real_ else estimate + half_width,
     pairs_assumed = sampling$assumed,
     units_repaired = sampling$repaired,
     optimiser = optimiser

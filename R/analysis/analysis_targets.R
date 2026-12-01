@@ -462,6 +462,13 @@ analysis_targets <- function(harmonise_plan) {
       resources = model_level
     ),
     targets::tar_target_raw(
+      "total_items",
+      quote(list_total_items(prepared)),
+      memory = "transient",
+      garbage_collection = TRUE,
+      resources = model_level
+    ),
+    targets::tar_target_raw(
       "slope_correlations",
       quote(stage1_correlations(
         prepared,
@@ -777,6 +784,11 @@ analysis_targets <- function(harmonise_plan) {
       ))
     ),
     tarchetypes::tar_combine_raw(
+      "total_items_all",
+      per_dataset[["total_items"]],
+      command = quote(dplyr::bind_rows(!!!.x))
+    ),
+    tarchetypes::tar_combine_raw(
       "slope_correlations_all",
       per_dataset[["slope_correlations"]],
       command = quote(dplyr::bind_rows(!!!.x))
@@ -954,6 +966,52 @@ analysis_targets <- function(harmonise_plan) {
       primary_slopes,
       quote(tree_imputed)
     ),
+    # Rows mapped as compatible only, where five or more datasets remain.
+    targets::tar_target_raw(
+      "tree_compatible_only",
+      bquote(pool_variant_tree(
+        .(primary_slopes),
+        "compatible_only",
+        tree_imputed,
+        described_units,
+        outcome_registry,
+        slope_correlations_all,
+        settings_tree,
+        mapping_status = mapping_status_all,
+        total_items = total_items_all,
+        min_datasets = 5L,
+        derivations = derivation_registry
+      ))
+    ),
+    # Study as a fixed effect: one mean across datasets.
+    targets::tar_target_raw(
+      "tree_fixed_study",
+      bquote(pool_tree(
+        .(primary_slopes),
+        outcome_registry,
+        slope_correlations_all,
+        c(settings_tree, list(tree_fixed_study = TRUE))
+      ))
+    ),
+    # The total as an average of each unit's content-class slopes.
+    targets::tar_target_raw(
+      "tree_class_average",
+      bquote(mark_rows_gone(
+        pool_tree(
+          average_class_slopes(
+            .(primary_slopes),
+            unique(model_cells$exposure[
+              model_cells$model_name %in% "sens_total_class_average"
+            ]),
+            settings_tree
+          ),
+          outcome_registry,
+          slope_correlations_all,
+          settings_tree
+        ),
+        tree_imputed[tree_imputed$exposure %in% bp_total_exposure(), ]
+      ))
+    ),
     # Each headline estimate without each dataset in turn: one branch per
     # exposure, since every one pools its families many times over.
     targets::tar_target_raw(
@@ -1047,6 +1105,16 @@ analysis_targets <- function(harmonise_plan) {
             model_cells,
             "sens_binary_excluded"
           ),
+          label_models(
+            tree_compatible_only,
+            model_cells,
+            "sens_compatible_only"
+          ),
+          label_models(tree_fixed_study, model_cells, "sens_fixed_study"),
+          dplyr::mutate(
+            tree_class_average,
+            model_name = "sens_total_class_average"
+          ),
           longitudinal_development$tree,
           label_moderation(
             tree_sex_imputed,
@@ -1076,7 +1144,16 @@ analysis_targets <- function(harmonise_plan) {
         outcome_registry,
         settings_tree,
         frozen = bp_specification_frozen(),
-        tests = moderator_tests(moderation_development, trend_development),
+        tests = keep_model_exposures(
+          dplyr::bind_rows(
+            moderator_tests(
+              dplyr::bind_rows(moderation_development, moderation_family),
+              trend_development
+            ),
+            lag_tests(longitudinal_by_lag)
+          ),
+          model_cells
+        ),
         seen = development_cells
       ))
     ),
@@ -1103,6 +1180,25 @@ analysis_targets <- function(harmonise_plan) {
         mapping_status_all,
         analysis_datasets,
         settings_tree
+      ))
+    ),
+    # Whether the longitudinal slopes differ with the gap between waves.
+    targets::tar_target_raw(
+      "longitudinal_by_lag",
+      quote(trend_by_lag(longitudinal_all, outcome_registry, settings_tree))
+    ),
+    # The same moderators within a family, across its specific outcomes.
+    targets::tar_target_raw(
+      "moderation_family",
+      quote(moderate_tree(
+        stage1_all,
+        described_units,
+        outcome_registry,
+        slope_correlations_all,
+        mapping_status_all,
+        analysis_datasets,
+        settings_tree,
+        levels = "L0"
       ))
     ),
     # The year trend up the outcome tree reads the tree's settings and the

@@ -634,6 +634,11 @@ test_that("the tree's settings hold everything its functions read", {
     code,
     gregexpr("(?<=settings\\$)[a-z_0-9]+", code, perl = TRUE)
   )))
+  # `tree_fixed_study` is not an analysis setting: the one target that
+  # pools with study as a fixed effect adds it, and it is off elsewhere.
+  expect_true("tree_fixed_study" %in% read)
+  expect_false("tree_fixed_study" %in% names(analysis_settings()))
+  read <- setdiff(read, "tree_fixed_study")
   expect_true(all(read %in% bp_tree_settings()))
   # `stage1_correlations()` also prepares rows with `stage1_design()`.
   design <- readLines(file.path(repo_root, "R/analysis/fit_stage1.R"))
@@ -986,6 +991,28 @@ test_that("a family's moderator test allows for its specific outcomes differing"
   expect_gt(abs(crude$difference[1]), 0.2)
   family <- moderate_tree_group(effects, "informant", adjust = "node")
   expect_equal(family$status[1], "compared")
+  # The test is the jackknife form's, fitted here by hand.
+  by_hand <- effects
+  by_hand$level <- factor(by_hand$informant)
+  by_hand$adjusted_for <- factor(by_hand$node)
+  working <- fit_tree_model(by_hand, mods = ~ 0 + level + adjusted_for)
+  jackknife <- clubSandwich::Wald_test(
+    working$fit,
+    constraints = clubSandwich::constrain_equal(1:2),
+    vcov = "CR3",
+    cluster = working$data$dataset_id,
+    test = "HTZ"
+  )
+  usual <- clubSandwich::Wald_test(
+    working$fit,
+    constraints = clubSandwich::constrain_equal(1:2),
+    vcov = "CR2",
+    cluster = working$data$dataset_id,
+    test = "HTZ"
+  )
+  expect_equal(family$equal_p[1], jackknife$p_val[1])
+  expect_false(isTRUE(all.equal(jackknife$p_val[1], usual$p_val[1])))
+  expect_equal(unique(family$k_datasets_informing), 16L)
   expect_equal(abs(family$difference[1]), 0.10, tolerance = 0.03, scale = 1)
   expect_lt(family$equal_p[1], 0.01)
   # The levels' own means belong to one specific outcome, so none is given.
@@ -1000,13 +1027,81 @@ test_that("a family's moderator test allows for its specific outcomes differing"
     "moderator not separable from the specific outcomes"
   )
   expect_true(all(is.na(apart$equal_p)))
-  # With one specific outcome the term is not needed, and the result is
-  # the specific outcome's own.
+  # Where one specific outcome holds every slope that informs the
+  # comparison, the test is that specific outcome's and is not run again.
   one <- effects[effects$node == "n1", ]
-  expect_equal(
-    moderate_tree_group(one, "informant", adjust = "node")$difference,
-    moderate_tree_group(one, "informant")$difference
+  alone <- moderate_tree_group(one, "informant", adjust = "node")
+  expect_equal(unique(alone$status), "the comparison is one specific outcome's")
+  expect_true(all(is.na(alone$equal_p)))
+  expect_true(all(is.na(alone$difference)))
+})
+
+test_that("a family counts a level's datasets only where they inform", {
+  slopes <- function(node, level, datasets) {
+    tibble::tibble(
+      dataset_id = datasets,
+      node = node,
+      level = level
+    )
+  }
+  # Level c has six datasets, all in a specific outcome that holds no
+  # other level, so it compares nothing. Level b has three datasets
+  # overall but only two beside level a.
+  effects <- dplyr::bind_rows(
+    slopes("n1", "a", c("d1", "d2", "d3", "d4")),
+    slopes("n1", "b", c("d5", "d6")),
+    slopes("n2", "b", "d7"),
+    slopes("n3", "c", paste0("e", 1:6))
   )
+  chosen <- family_levels(effects, "node", 3L)
+  expect_length(chosen$levels, 0)
+  expect_length(chosen$informing, 0)
+  expect_equal(unname(chosen$k_datasets[c("a", "b", "c")]), c(4L, 2L, 0L))
+  # A third dataset for b beside a, and both are compared in one specific
+  # outcome; c still is not.
+  more <- dplyr::bind_rows(effects, slopes("n1", "b", "d8"))
+  chosen <- family_levels(more, "node", 3L)
+  expect_setequal(chosen$levels, c("a", "b"))
+  expect_equal(chosen$informing, "n1")
+  # A level that drops out can take another with it: b is beside a only
+  # in n2, and a has too few datasets there once n1's are not counted.
+  chain <- dplyr::bind_rows(
+    slopes("n1", "a", c("d1", "d2", "d3")),
+    slopes("n1", "x", c("d4", "d5")),
+    slopes("n2", "a", "d6"),
+    slopes("n2", "b", c("d7", "d8", "d9"))
+  )
+  expect_length(family_levels(chain, "node", 3L)$levels, 0)
+})
+
+test_that("a family's equality test rejects equal levels about as often as it says", {
+  # Three specific outcomes with different means; two levels with no true
+  # difference, each mostly in its own datasets.
+  p <- vapply(
+    1:100,
+    function(seed) {
+      node <- function(mean, name, offset) {
+        a <- tree_slopes(6, mean, paste0(name, "_a"), name, seed + offset)
+        b <- tree_slopes(6, mean, paste0(name, "_b"), name, seed + offset + 1)
+        b$dataset_id <- sub("d0([2-6])", "e0\\1", b$dataset_id)
+        b$unit <- sub("d0([2-6])", "e0\\1", b$unit)
+        a$label <- "a"
+        b$label <- "b"
+        dplyr::bind_rows(a, b)
+      }
+      effects <- dplyr::bind_rows(
+        node(0.00, "n1", 3000),
+        node(0.15, "n2", 4000),
+        node(-0.10, "n3", 5000)
+      )
+      effects <- effects[order(effects$node, effects$unit), ]
+      moderate_tree_group(effects, "label", adjust = "node")$equal_p[1]
+    },
+    numeric(1)
+  )
+  expect_false(anyNA(p))
+  expect_lt(mean(p < 0.05), 0.12)
+  expect_gt(mean(p < 0.5), 0.3)
 })
 
 test_that("the trend over years is recovered for a specific outcome and a family", {
@@ -1405,4 +1500,318 @@ test_that("a sensitivity row is set beside its main row, affected or not", {
     )]],
     "tier2_content_adjusted"
   )
+})
+
+test_that("study as a fixed effect pools with one mean across datasets", {
+  # One slope per dataset: the common-effect estimate, by hand.
+  slopes <- tree_slopes(8, 0.1, "a", "n1", seed = 5, tau = 0.2)
+  slopes <- slopes[!duplicated(slopes$dataset_id), ]
+  settings <- default_analysis_settings()
+  fixed <- settings
+  fixed$tree_fixed_study <- TRUE
+  working <- fit_tree_model(slopes, settings = fixed)
+  expect_equal(working$fit$sigma2, 0)
+  weights <- 1 / slopes$se^2
+  expect_equal(
+    as.numeric(working$fit$b[1]),
+    sum(weights * slopes$estimate) / sum(weights)
+  )
+  # The usual model lets the datasets differ, and here they do.
+  usual <- fit_tree_model(slopes, settings = settings)
+  expect_equal(usual$levels, "dataset_id")
+  expect_gt(usual$fit$sigma2[1], 0)
+  # With several units in a dataset nothing varies at any level: each slope
+  # is weighted by its sampling variance alone.
+  several <- tree_slopes(8, 0.1, "a", "n1", seed = 6, tau = 0.2)
+  several$estimate <- several$estimate +
+    stats::rnorm(nrow(several), 0, 0.05)
+  main <- pool_tree_group(several, settings = settings)$row
+  row <- pool_tree_group(several, settings = fixed)$row
+  expect_gt(main$tau_dataset, 0.05)
+  expect_equal(row$tau_dataset, 0)
+  expect_equal(row$tau_unit, 0)
+  weights <- 1 / several$se^2
+  expect_equal(
+    row$estimate,
+    sum(weights * several$estimate) / sum(weights)
+  )
+  expect_false(isTRUE(all.equal(row$estimate, main$estimate)))
+  # The standard error is the robust one, clustered on dataset, not the
+  # common-effect model's own.
+  expect_false(isTRUE(all.equal(row$se, sqrt(1 / sum(weights)))))
+  # No new dataset is predicted for.
+  expect_true(is.na(row$pi_low))
+  expect_false(is.na(main$pi_low))
+})
+
+test_that("the class average is the plain mean, with the assumed correlation", {
+  slopes <- tibble::tibble(
+    unit = c("a|1", "a|1", "a|1", "b|1", "b|1", "c|1"),
+    dataset_id = c("a", "a", "a", "b", "b", "c"),
+    outcome = c("x", "x", "y", "x", "x", "x"),
+    exposure = c(
+      "st_watch",
+      "st_game",
+      "st_watch",
+      "st_watch",
+      "st_game",
+      "st_watch"
+    ),
+    estimate = c(0.10, 0.30, 0.50, -0.20, 0.00, 0.40),
+    se = c(0.03, 0.04, 0.05, 0.02, 0.02, 0.01),
+    effect_measure = "sd_per_hour",
+    status = c("fitted", "fitted", "fitted", "fitted", "fitted", "fitted")
+  )
+  settings <- default_analysis_settings()
+  r <- settings$tree_default_correlation
+  out <- average_class_slopes(slopes, c("st_watch", "st_game"), settings)
+  # One class only for outcome y in unit a, and in unit c: no average.
+  expect_equal(paste(out$unit, out$outcome), c("a|1 x", "b|1 x"))
+  expect_equal(unique(out$exposure), bp_total_exposure())
+  expect_equal(out$estimate, c(0.20, -0.10))
+  expect_equal(
+    out$se[1],
+    sqrt(0.03^2 + 0.04^2 + 2 * r * 0.03 * 0.04) / 2
+  )
+  expect_equal(out$k_classes, c(2L, 2L))
+  # An unfitted slope is not averaged in, and other exposures are ignored.
+  slopes$status[2] <- "no variation in the exposure"
+  expect_equal(
+    average_class_slopes(slopes, c("st_watch", "st_game"), settings)$unit,
+    "b|1"
+  )
+  expect_equal(nrow(average_class_slopes(slopes, "st_phone", settings)), 0)
+  mixed <- slopes
+  mixed$status[2] <- "fitted"
+  mixed$effect_measure[2] <- "log_odds_per_hour"
+  expect_error(
+    average_class_slopes(mixed, c("st_watch", "st_game"), settings),
+    "different scales"
+  )
+})
+
+test_that("compatible only keeps slopes whose rows are all mapped compatible", {
+  slopes <- tibble::tibble(
+    dataset_id = c("1", "1", "1", "2", "2", "3"),
+    unit = c("1|a", "1|a", "1|a", "2|a", "2|a", "3|a"),
+    exposure = c(
+      "st_watch",
+      "total_screen",
+      "st_game",
+      "total_screen",
+      "st_watch",
+      "total_screen"
+    ),
+    outcome = c("x", "x", "x", "x", "derived_row", "x"),
+    status = "fitted",
+    effect_measure = "sd_per_hour",
+    other_from = NA_character_
+  )
+  mapping <- tibble::tibble(
+    dataset_id = c("1", "1", "1", "2", "2", "2", "3", "3"),
+    target_variable = c(
+      "st_watch",
+      "st_game",
+      "x",
+      "st_watch",
+      "st_game",
+      "x",
+      "st_total",
+      "x"
+    ),
+    status = c(
+      "compatible",
+      "partial",
+      "compatible",
+      "compatible",
+      "compatible",
+      "compatible",
+      "compatible",
+      "proximate"
+    )
+  )
+  items <- tibble::tibble(
+    unit = c("1|a", "2|a", "3|a"),
+    total_rows = c("st_watch|st_game", "st_watch|st_game", "st_total")
+  )
+  kept <- select_variant_slopes(
+    slopes,
+    "compatible_only",
+    mapping_status = mapping,
+    total_items = items
+  )
+  # Dataset 1's total includes a partial row, and its gaming row is
+  # partial; dataset 2's derived outcome row has no mapping and no rule is
+  # given; dataset 3's outcome row is proximate.
+  expect_equal(
+    paste(kept$dataset_id, kept$exposure, kept$outcome),
+    c("1 st_watch x", "2 total_screen x")
+  )
+  # A derived outcome row counts where the dataset maps every row it is
+  # derived from as compatible, by the dataset's own rule before the
+  # general one.
+  rules <- tibble::tibble(
+    target = c("derived_row", "derived_row"),
+    sources = c("x|y", "x"),
+    dataset_id = c(NA, "2")
+  )
+  derived <- function(derivations) {
+    out <- select_variant_slopes(
+      slopes,
+      "compatible_only",
+      mapping_status = mapping,
+      total_items = items,
+      derivations = derivations
+    )
+    "derived_row" %in% out$outcome
+  }
+  # The general rule needs `y`, which dataset 2 does not map.
+  expect_false(derived(rules[1, ]))
+  expect_true(derived(rules))
+  proximate <- rules[2, ]
+  proximate$sources <- "st_game|x"
+  expect_true(derived(proximate))
+  proximate$dataset_id <- "9"
+  expect_false(derived(proximate))
+  expect_error(
+    select_variant_slopes(slopes, "compatible_only"),
+    "needs `mapping_status`"
+  )
+  expect_error(
+    select_variant_slopes(
+      slopes,
+      "compatible_only",
+      mapping_status = mapping,
+      total_items = items[-1, ]
+    ),
+    "no `total_rows`"
+  )
+})
+
+test_that("a variant can ask for more datasets than the tree does", {
+  registry <- loo_registry()
+  stage1 <- dplyr::bind_rows(loo_slopes("a", 41), loo_slopes("b", 42, k = 4))
+  stage1$other_from <- NA_character_
+  main <- pool_tree(stage1, registry)
+  tree <- pool_variant_tree(
+    stage1,
+    "other_partial_excluded",
+    main,
+    NULL,
+    registry,
+    min_datasets = 5L
+  )
+  few <- tree$level != "L0" & tree$node %in% "n2"
+  expect_equal(unique(tree$status[few]), "insufficient data")
+  expect_true(all(is.na(tree$estimate[few])))
+  expect_equal(unique(tree$k_datasets[few]), 4)
+  # The family averages only the specific outcome that has enough, where
+  # the main model averages both.
+  expect_equal(main$k_nodes[main$level == "L0"], 2)
+  family <- tree[tree$level == "L0", ]
+  expect_equal(family$k_nodes, 1)
+  expect_equal(
+    family$estimate,
+    tree$estimate[tree$level == "L1" & tree$node %in% "n1"]
+  )
+  expect_equal(
+    tree$estimate[tree$level == "L1" & tree$node %in% "n1"],
+    main$estimate[main$level == "L1" & main$node %in% "n1"]
+  )
+})
+
+test_that("the items behind a unit's total are its most common ones", {
+  prepared <- list(
+    base = tibble::tibble(unit = c("a", "a", "a", "b", "c")),
+    exposures = tibble::tibble(
+      total_source = c("summed", "summed", "dedicated", "dedicated", NA),
+      total_rows = c(
+        "st_watch|st_game",
+        "st_watch|st_game",
+        "st_total",
+        "st_total",
+        NA
+      )
+    )
+  )
+  out <- list_total_items(prepared)
+  expect_equal(out$unit, c("a", "b"))
+  expect_equal(out$total_rows, c("st_watch|st_game", "st_total"))
+  expect_equal(nrow(list_total_items(list(base = prepared$base))), 0)
+})
+
+test_that("the trend over the gap between waves is recovered", {
+  registry <- loo_registry()
+  # Ten datasets, two pairs of waves each; slopes fall by 0.03 for each
+  # year of gap, around a different mean in each specific outcome.
+  panel <- function(outcome, mean, seed) {
+    out <- tree_slopes(10, 0, outcome, NA, seed, tau = 0.01)
+    out$node <- NULL
+    out$se <- out$se / 4
+    out$lag_years <- rep(c(1, 2, 3, 4, 5), each = 2, times = 2)[
+      seq_len(nrow(out))
+    ] +
+      rep(c(0, 2), nrow(out) / 2)
+    set.seed(seed)
+    out$estimate <- mean -
+      0.03 * out$lag_years +
+      stats::rnorm(nrow(out), 0, out$se)
+    out$exposure <- "st_watch"
+    out$effect_measure <- "sd_per_hour"
+    out$status <- "fitted"
+    out$model <- "lagged"
+    out
+  }
+  slopes <- dplyr::bind_rows(panel("a", 0.2, 81), panel("b", -0.1, 82))
+  trend <- trend_by_lag(slopes, registry)
+  expect_equal(nrow(trend), 1)
+  expect_equal(trend$status, "estimated")
+  expect_equal(trend$k_nodes, 2L)
+  expect_equal(trend$per_year, -0.03, tolerance = 0.01, scale = 1)
+  expect_lt(trend$ci_high, 0)
+  expect_equal(c(trend$lag_min, trend$lag_max), c(1, 7))
+  # Other models of the strand are left alone unless asked for.
+  other <- slopes
+  other$model <- "matched"
+  expect_equal(nrow(trend_by_lag(other, registry)), 0)
+  # Gaps that barely differ, or too few datasets, are not regressed.
+  flat <- slopes
+  flat$lag_years <- 2 + flat$lag_years / 100
+  expect_equal(
+    trend_by_lag(flat, registry)$status,
+    "the gaps span too few years"
+  )
+  few <- slopes[slopes$dataset_id %in% c("d01", "d02"), ]
+  expect_equal(trend_by_lag(few, registry)$status, "insufficient data")
+  # As rows of the results table: one test per model and family.
+  rows <- lag_tests(dplyr::bind_rows(trend, trend_by_lag(few, registry)))
+  expect_equal(rows$model_name, rep("longitudinal_by_lag", 2))
+  expect_equal(rows$status, c("pooled", "insufficient data"))
+  expect_equal(rows$term[1], "lagged slopes per year of gap")
+  expect_lt(rows$p_test[1], 0.05)
+  # The p-value is the interval's: it is 0.05 where the interval ends at 0.
+  edge <- trend
+  edge$per_year <- (edge$ci_high - edge$ci_low) / 2
+  edge$ci_high <- 2 * edge$per_year
+  edge$ci_low <- 0
+  expect_equal(lag_tests(edge)$p_test, 0.05)
+  expect_true(is.na(rows$p_test[2]))
+  expect_equal(nrow(lag_tests(NULL)), 0)
+})
+
+test_that("a model's tests are those of the exposures it lists", {
+  tests <- tibble::tibble(
+    model_name = c("m1", "m1", "m2", "m2"),
+    exposure = c("st_watch", "st_phone", "st_phone", "st_watch"),
+    p_test = c(0.1, 0.2, 0.3, 0.4)
+  )
+  cells <- tibble::tibble(
+    model_name = c("m1", "m1", "m2"),
+    exposure = c("st_watch", "st_watch", "st_phone"),
+    outcome = c("a", "b", "a")
+  )
+  kept <- keep_model_exposures(tests, cells)
+  expect_equal(kept$p_test, c(0.1, 0.3))
+  expect_equal(nrow(keep_model_exposures(tests[0, ], cells)), 0)
+  expect_null(keep_model_exposures(NULL, cells))
 })
