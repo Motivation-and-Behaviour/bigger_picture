@@ -57,7 +57,7 @@ sens_unweighted,14,5,L0|L1,total|content_classes,core,,1,main,two_stage,unweight
 sens_continuous_exposure,14,5,L0|L1,total|content_classes,core,,1,continuous_exposure,two_stage,continuous_exposure_only,prereg_secondary,FALSE,Continuous exposure measures only
 sens_top_band,14,5,L0|L1,total|content_classes,core,,1,main,two_stage,top_band_scoring,prereg_secondary,FALSE,Alternative scoring of the top band of banded screen items
 sens_all_arms,14,5,L0|L1,total|content_classes,core,,1,all_arms,two_stage,all_arms,prereg_secondary,FALSE,All trial arms with an arm covariate
-sens_year_fallback_excluded,14,5,L0|L1,total|content_classes,core,,1,year_recorded,two_stage,year_fallback_excluded,prereg_secondary,FALSE,Units whose collection year came from the publication fallback excluded; applies to year_trend first
+sens_year_fallback_excluded,14,5,L0|L1,total|content_classes,core,,1,year_recorded,two_stage,year_fallback_excluded,prereg_secondary,TRUE,Units whose collection year came from the publication fallback excluded; applies to year_trend first
 sens_reporter,14,5,L1,total|content_classes,core,reporter,1,main,stage2_moderator,same_or_cross_reporter,prereg_secondary,TRUE,Same reporter for screen use and outcome against different reporters
 sens_binary_excluded,14,5,L0|L1,total|content_classes,core,,1,main,two_stage,binary_rows_excluded,prereg_secondary,TRUE,Binary and short ordinal rows left out of pooling
 sens_weekday_only,14,5,L0|L1,total|content_classes,core,,1,main,two_stage,weekday_rows,prereg_secondary,FALSE,The weekday rows in datasets that record weekdays only
