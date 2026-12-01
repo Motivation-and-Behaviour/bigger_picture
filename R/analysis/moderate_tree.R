@@ -15,12 +15,10 @@
 #' @param correlations See `tree_covariance()`.
 #' @param mapping_status,datasets See `tree_moderators()`.
 #' @param settings From `analysis_settings()`.
-#' @param levels `"L1"`, `"L0"` or both. The family level is not yet fit
-#'   for use and is off by default: with a term for each specific outcome,
-#'   only the datasets of specific outcomes that hold two or more of the
-#'   compared levels inform the comparison, and the count of datasets per
-#'   level does not yet allow for that, so a test can rest on one dataset
-#'   and reject far too often.
+#' @param levels `"L1"`, `"L0"` or both. At the family level a level's
+#'   datasets are counted only where they inform the comparison, and the
+#'   test uses the jackknife form of the robust variance (see
+#'   `moderate_tree_group()`).
 #' @return One row per exposure, specific outcome or family (`tree_level`
 #'   L1 or L0; `node` is NA for a family), moderator and level, as
 #'   `moderate_tree_group()` gives them. A moderator with one level or none

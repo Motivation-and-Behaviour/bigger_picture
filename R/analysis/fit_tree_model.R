@@ -9,6 +9,16 @@
 #' Nelder-Mead, uses no derivatives, and converges where the variances sit
 #' at zero and the first two stop at their iteration limits.
 #'
+#' With `tree_fixed_study` TRUE in `settings`, the sensitivity analysis
+#' that takes study as a fixed effect, the model is the common-effect one:
+#' the slopes share one mean and do not vary between datasets, between a
+#' dataset's units or between a unit's slopes, so each is weighted by its
+#' sampling covariance alone. Inference stays robust to the dependence of a
+#' dataset's slopes, which the callers add. It is not one of the analysis
+#' settings: the one target that pools this way adds it to the tree's
+#' settings, so the main models' settings and everything built from them
+#' stay as they are.
+#'
 #' @param effects Rows from `tree_effects()`.
 #' @param correlations See `tree_covariance()`.
 #' @param settings From `analysis_settings()`.
@@ -45,6 +55,9 @@ fit_tree_model <- function(
   )
   if (!is.null(mods)) {
     arguments$mods <- mods
+  }
+  if (isTRUE(settings$tree_fixed_study)) {
+    arguments$sigma2 <- rep(0, length(levels))
   }
   fit <- NULL
   for (optimiser in c("nlminb", "BFGS", "Nelder-Mead")) {

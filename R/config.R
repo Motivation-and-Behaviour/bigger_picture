@@ -327,7 +327,8 @@ bp_build_sections <- function() {
       "stage1_sex_imputed_fits",
       "stage1_sex_imputed",
       "stage1_ses_imputed_fits",
-      "stage1_ses_imputed"
+      "stage1_ses_imputed",
+      "total_items"
     )
   )
 }

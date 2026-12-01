@@ -27,6 +27,17 @@
 #' as the specific outcomes do cannot be told apart from them, and is not
 #' tested.
 #'
+#' In a family a level's datasets are counted only in the specific outcomes
+#' that hold another compared level, because only those slopes inform the
+#' comparison once each specific outcome has its own term: a level seen in
+#' many datasets, but never beside another level in one specific outcome,
+#' compares nothing. The levels are tested equal with the jackknife form of
+#' the robust variance, as a family's estimate is (DR-0014). Where every
+#' slope that informs the comparison sits in one specific outcome, the test
+#' is that specific outcome's own and is not run again for the family. The
+#' family's model holds only the specific outcomes that inform the
+#' comparison.
+#'
 #' @param effects Rows from `tree_moderators()` for one group.
 #' @param moderator The name of a moderator column.
 #' @param adjust A column whose values each get a term of their own, or
@@ -57,7 +68,17 @@ moderate_tree_group <- function(
     .groups = "drop"
   )
   counts <- counts[order(counts$level), ]
-  enough <- counts$level[counts$k_datasets >= settings$min_datasets]
+  informing <- NULL
+  if (is.null(adjust)) {
+    enough <- counts$level[counts$k_datasets >= settings$min_datasets]
+  } else {
+    chosen <- family_levels(effects, adjust, settings$min_datasets)
+    enough <- sort(chosen$levels)
+    informing <- chosen$informing
+    counts$k_datasets_informing <- unname(
+      chosen$k_datasets[counts$level]
+    )
+  }
   compared <- effects[effects$level %in% enough, ]
   per_dataset <- tapply(compared$level, compared$dataset_id, dplyr::n_distinct)
   out <- counts
@@ -99,10 +120,31 @@ moderate_tree_group <- function(
     return(finish("no slope has this label"))
   }
   if (length(enough) < 2) {
-    return(finish("fewer than two levels with enough datasets"))
+    # In a family, levels that never share a specific outcome cannot be
+    # told apart from the specific outcomes themselves.
+    apart <- !is.null(adjust) &&
+      sum(counts$k_datasets >= settings$min_datasets) >= 2 &&
+      all(tapply(effects$level, effects[[adjust]], dplyr::n_distinct) < 2)
+    return(finish(
+      if (apart) {
+        "moderator not separable from the specific outcomes"
+      } else {
+        "fewer than two levels with enough datasets"
+      }
+    ))
+  }
+  if (!is.null(informing) && length(informing) == 1) {
+    return(finish("the comparison is one specific outcome's"))
   }
 
   used <- compared
+  # A family's model holds the specific outcomes that inform the
+  # comparison. One that holds a single compared level adds only its own
+  # term, and where its slopes come from one dataset the jackknife
+  # variance cannot be computed with it in the model.
+  if (!is.null(informing)) {
+    used <- used[used[[adjust]] %in% informing, ]
+  }
   used$level <- factor(used$level, levels = enough)
   adjusting <- !is.null(adjust) && dplyr::n_distinct(used[[adjust]]) > 1
   mods <- ~ 0 + level
@@ -142,11 +184,13 @@ moderate_tree_group <- function(
       "estimated"
     )
   }
+  # A family's test uses the jackknife form, as its estimate does.
+  form <- if (adjusting) "CR3" else "CR2"
   equal <- tryCatch(
     clubSandwich::Wald_test(
       working$fit,
       constraints = clubSandwich::constrain_equal(seq_along(enough)),
-      vcov = "CR2",
+      vcov = form,
       cluster = cluster,
       test = "HTZ"
     ),
@@ -160,7 +204,7 @@ moderate_tree_group <- function(
     contrast <- tryCatch(
       clubSandwich::linear_contrast(
         working$fit,
-        vcov = "CR2",
+        vcov = form,
         cluster = cluster,
         contrasts = matrix(
           c(-1, 1, rep(0, nrow(robust) - 2)),
@@ -185,4 +229,50 @@ moderate_tree_group <- function(
     "tested"
   }
   finish("compared")
+}
+
+#' The levels a family's comparison can use
+#'
+#' A level enters with the minimum number of datasets, counted only in the
+#' specific outcomes that hold another compared level. Dropping a level can
+#' leave another without a level beside it, so the levels are settled by
+#' repeating the count until none drops.
+#'
+#' @param effects Slopes with `level`, `dataset_id` and the column named
+#'   by `within`.
+#' @param within The column that names the specific outcome.
+#' @param min_datasets The fewest datasets a level needs.
+#' @return A list: `levels`, the levels compared; `informing`, the specific
+#'   outcomes that hold two or more of them; and `k_datasets`, named by
+#'   level, each level's datasets in those specific outcomes (for a level
+#'   not compared, as counted when it dropped out).
+family_levels <- function(effects, within, min_datasets) {
+  levels <- unique(effects$level)
+  counted <- stats::setNames(rep(0L, length(levels)), levels)
+  informing <- character()
+  repeat {
+    rows <- effects[effects$level %in% levels, ]
+    held <- tapply(rows$level, rows[[within]], dplyr::n_distinct)
+    informing <- names(held)[held >= 2]
+    rows <- rows[rows[[within]] %in% informing, ]
+    k <- vapply(
+      levels,
+      function(level) {
+        dplyr::n_distinct(rows$dataset_id[rows$level == level])
+      },
+      integer(1)
+    )
+    counted[levels] <- k
+    keep <- levels[k >= min_datasets]
+    if (length(keep) == length(levels)) {
+      break
+    }
+    levels <- keep
+    if (length(levels) < 2) {
+      levels <- character()
+      informing <- character()
+      break
+    }
+  }
+  list(levels = levels, informing = informing, k_datasets = counted)
 }
