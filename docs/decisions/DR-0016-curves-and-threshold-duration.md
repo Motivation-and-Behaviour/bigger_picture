@@ -136,7 +136,12 @@ So the curve can carry the result, and the threshold duration is a conservative 
 - `fit_stage1_curves()`, `curve_basis()` and `pool_curve()` in `R/analysis/`.
 - `simulate_curve_recovery()` and `summarise_curve_recovery()` run the simulation; `curve_truths()` lists the built-in curves.
 - `tests/testthat/test-analysis-curves.R` holds the known answers.
-- Not yet built: the breakpoint, response format as a moderator of the curve, the sensitivity analysis of top-band scoring, and curves of the derived total within one source of the total.
+- The sensitivity analysis of top-band scoring is a model of the linear slopes (`sens_top_band`, built 2 December 2026).
+  In harmonisation an open top band takes the lower bound its label states; here it takes that bound plus half the width of the band below, which is the top value plus its distance from the next value down (`vary_top_band()`).
+  The harmonised rows do not mark top bands, so they are found from the data among the rows recorded in bands: a row's highest value in a unit, where the row takes at most 12 values there and at least 5 children hold the highest, or shares its top two values with a row that does.
+  A usual-day value that is the weighted mean of a weekday and a weekend item is worked out again from the rescored items.
+  A value that harmonisation summed from several banded items cannot be rescored, because the harmonised data do not hold the items; that is a limit of this analysis.
+- Not yet built: the breakpoint, response format as a moderator of the curve, and curves of the derived total within one source of the total.
 
 ---
 

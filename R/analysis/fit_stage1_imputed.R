@@ -25,8 +25,8 @@
 #'   the build when an imputation is wrong. It is asked for so that no
 #'   model is fitted on imputations that have not passed them.
 #' @param indexes The imputation numbers to fit.
-#' @param cells,outcome_registry,dataschema,tiers,adjust_other,moderator As
-#'   for `fit_stage1()`.
+#' @param cells,outcome_registry,dataschema,tiers,adjust_other,moderator,extra_covariates
+#'   As for `fit_stage1()`.
 #' @param settings From `analysis_settings()`, with the model and the
 #'   imputation settings.
 #' @return The rows of `fit_stage1()` for each imputation fitted, with
@@ -43,7 +43,8 @@ fit_stage1_imputations <- function(
   settings = default_analysis_settings(),
   tiers = 1L,
   adjust_other = FALSE,
-  moderator = NULL
+  moderator = NULL,
+  extra_covariates = character()
 ) {
   if (is.null(prepared) || nrow(prepared$base) == 0) {
     return(NULL)
@@ -91,6 +92,7 @@ fit_stage1_imputations <- function(
       tiers = tiers,
       adjust_other = adjust_other,
       moderator = moderator,
+      extra_covariates = extra_covariates,
       imputation = list(
         index = index,
         seed = settings$seed,
@@ -162,7 +164,8 @@ combine_stage1_imputations <- function(fits, indexes) {
     "n_no_covariate",
     "n_no_other",
     "n_other_inconsistent",
-    "n_exposure_imputed"
+    "n_exposure_imputed",
+    "n_exposure_excluded"
   )
   design <- c("covariates", "ses_measure", "ethnicity_measure", "n")
   # A model of moderation also has the rows left out for want of a group,
@@ -197,6 +200,19 @@ combine_stage1_imputations <- function(fits, indexes) {
         for (slope in slopes) {
           out[[slope]] <- mean(rows[[slope]])
         }
+      }
+      if (
+        "tier2_same_rows_estimate" %in%
+          names(rows) &&
+          !anyNA(rows$tier2_same_rows_estimate)
+      ) {
+        beside <- pool_rubin(
+          rows$tier2_same_rows_estimate,
+          rows$tier2_same_rows_se,
+          rows$df
+        )
+        out$tier2_same_rows_estimate <- beside$estimate
+        out$tier2_same_rows_se <- beside$se
       }
       if (!anyNA(rows$tier1_same_rows_estimate)) {
         same <- pool_rubin(
@@ -240,7 +256,8 @@ fit_stage1_imputed <- function(
   settings = default_analysis_settings(),
   tiers = 1L,
   adjust_other = FALSE,
-  moderator = NULL
+  moderator = NULL,
+  extra_covariates = character()
 ) {
   fits <- fit_stage1_imputations(
     prepared,
@@ -253,7 +270,8 @@ fit_stage1_imputed <- function(
     settings,
     tiers = tiers,
     adjust_other = adjust_other,
-    moderator = moderator
+    moderator = moderator,
+    extra_covariates = extra_covariates
   )
   combine_stage1_imputations(fits, indexes)
 }

@@ -1337,7 +1337,97 @@ test_that("a further covariate tier removes confounding the first leaves in", {
   expect_gt(second$tier1_same_rows_estimate, 0.2)
   expect_false(second$tier1_same_rows_estimate == first$estimate)
   expect_true(is.na(first$tier1_same_rows_estimate))
-  expect_error(fit_stage1_unit(data, "linear", tier = 4L), "must be 1, 2 or 3")
+  expect_error(
+    fit_stage1_unit(data, "linear", tier = 5L),
+    "must be 1, 2, 3 or 4"
+  )
+})
+
+test_that("the family tier adds what the unit records to tier 2", {
+  # Children with more siblings use screens more and score higher, beside
+  # the confounding by household SES; a tenth do not say how many.
+  data <- tier_unit()
+  set.seed(32)
+  n <- nrow(data)
+  data$fam_siblings_n <- stats::rpois(n, 1.5)
+  data$x <- data$x + 0.8 * data$fam_siblings_n
+  data$y <- data$y + 0.8 * data$fam_siblings_n
+  data$fam_siblings_n[sample(n, n / 10)] <- NA
+  data$fam_readto_freq <- sample(c("Daily", "Weekly", "Rarely"), n, TRUE)
+  second <- fit_stage1_unit(data, "linear", tier = 2L)
+  family <- fit_stage1_unit(data, "linear", tier = 4L)
+  expect_equal(family$status, "fitted")
+  expect_equal(family$tier, 4L)
+  # Tier 2's socioeconomic measure, then one row of each kind recorded: a
+  # count as a number and a frequency as groups. Not tier 3's covariates.
+  expect_equal(family$ses_measure, "ses_household")
+  expect_equal(
+    family$covariates,
+    "age (spline) + sex + ses_household + fam_siblings_n + fam_readto_freq"
+  )
+  expect_true(is.na(family$ethnicity_measure))
+  # The family covariates are not imputed: rows without one are left out.
+  expect_equal(family$n_no_covariate, n / 10)
+  expect_equal(family$n, n - n / 10)
+  # With the confounder in the model the true slope of 0.10 is recovered;
+  # tier 2 and tier 1 on the same rows are both too high.
+  expect_gt(second$estimate, 0.2)
+  expect_equal(family$estimate, 0.10, tolerance = 0.03, scale = 1)
+  expect_gt(family$tier1_same_rows_estimate, 0.2)
+  # A unit that records none of them is not fitted at this tier.
+  none <- fit_stage1_unit(tier_unit(), "linear", tier = 4L)
+  expect_equal(none$status, "no family covariate recorded in the unit")
+  # A covariate known for too few rows is not one the unit records, and
+  # the next of its kind is taken where there is one.
+  sparse <- data
+  sparse$fam_readto_freq <- NULL
+  sparse$fam_siblings_n[sample(n, 0.6 * n)] <- NA
+  expect_equal(
+    fit_stage1_unit(sparse, "linear", tier = 4L)$status,
+    "no family covariate recorded in the unit"
+  )
+  sparse$fam_siblings_any <- sample(c("TRUE", "FALSE"), n, TRUE)
+  expect_match(
+    fit_stage1_unit(sparse, "linear", tier = 4L)$covariates,
+    "fam_siblings_any"
+  )
+  # Without tier 2's measure there is no family tier either.
+  bare <- data
+  bare$ses_household <- bare$parental_education <- bare$ses_area <- NA
+  expect_equal(
+    fit_stage1_unit(bare, "linear", tier = 4L)$status,
+    "no socioeconomic measure that varies in the unit"
+  )
+  # The tiers before it are as they were.
+  expect_equal(
+    fit_stage1_unit(data, "linear", tier = 3L)$covariates,
+    "age (spline) + sex + ses_household + minority + urbanicity"
+  )
+  # Family structure is one of the kinds, and enters as groups; the
+  # tier 2 slope on the tier's own rows is given beside the tier 1 slope,
+  # and sits between that and the family tier's.
+  structured <- data
+  structured$family_structure <- sample(
+    c("Two parents", "One parent", "Other"),
+    n,
+    TRUE,
+    prob = c(0.7, 0.29, 0.01)
+  )
+  with_structure <- fit_stage1_unit(structured, "linear", tier = 4L)
+  expect_match(with_structure$covariates, "ses_household \\+ family_structure")
+  expect_gt(family$tier1_same_rows_estimate, family$tier2_same_rows_estimate)
+  expect_gt(family$tier2_same_rows_estimate, family$estimate + 0.05)
+  expect_true(is.na(second$tier2_same_rows_estimate))
+  # The rows must have all the unit's family covariates between them.
+  patchy <- data
+  patchy$fam_readto_freq[sample(n, 0.09 * n)] <- NA
+  expect_equal(
+    fit_stage1_unit(patchy, "linear", tier = 4L)$status,
+    "too few rows have all of the tier's covariates"
+  )
+  # Every family covariate is a row of the dataschema.
+  schema <- read_dataschema(file.path(repo_root, bp_dataschema_path()))
+  expect_true(all(unlist(bp_family_covariates()) %in% schema$variable_name))
 })
 
 test_that("a tier takes the first measure the unit records well enough", {

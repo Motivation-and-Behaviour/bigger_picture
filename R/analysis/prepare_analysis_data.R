@@ -13,6 +13,8 @@
 #'   design variables, covariates and the family, mediator and covariate rows;
 #' - `exposures`: screen-time rows in hours (or a row's own index), with
 #'   `total_screen` and its source, coverage and leave-one-out sums;
+#' - `excluded`: which screen-time values were excluded and are not merely
+#'   missing, so that they are not imputed (`mark_excluded_exposures()`);
 #' - `outcomes` and `outcomes_z`: the score of every analysed outcome row,
 #'   and its standardised form for continuous rows;
 #' - `measures`: the extra screen-time measure blocks (diaries, a second
@@ -34,6 +36,8 @@
 #'   mapping (`total_mapping_status()`); a `partial` one is not a total of
 #'   all screen use (DR-0013).
 #' @param settings From `analysis_settings()`.
+#' @param all_arms Whether to keep every trial arm after baseline
+#'   (`prepare_base()`).
 #' @return A named list of the tables above, or NULL when the dataset is not
 #'   included.
 prepare_analysis_data <- function(
@@ -45,7 +49,8 @@ prepare_analysis_data <- function(
   dataschema,
   exceptions,
   settings = default_analysis_settings(),
-  total_status = NA_character_
+  total_status = NA_character_,
+  all_arms = FALSE
 ) {
   all_rows <- included_rows(drop_empty_columns(harmonised), info)
   rm(harmonised)
@@ -67,7 +72,7 @@ prepare_analysis_data <- function(
     carried_roles,
     exposure_registry$variable_name[exposure_registry$axis %in% "metadata"]
   ))
-  prepared <- prepare_base(rows, info, carry, settings)
+  prepared <- prepare_base(rows, info, carry, settings, all_arms = all_arms)
   base <- prepared$base
   kept <- if (all(prepared$keep)) rows else rows[prepared$keep, ]
   rm(rows)
@@ -294,6 +299,7 @@ prepare_analysis_data <- function(
   list(
     base = base,
     exposures = exposures$exposures,
+    excluded = exposures$excluded,
     outcomes = outcomes$outcomes,
     outcomes_z = outcomes$outcomes_z,
     measures = measures,

@@ -961,7 +961,7 @@ test_that("the analysis section builds a target list from a dataset plan", {
     "TRUE",
     fixed = TRUE
   )
-  expect_length(analysis_targets(plan[0, ]), 37)
+  expect_length(analysis_targets(plan[0, ]), 48)
 })
 
 test_that("an excluded row stays excluded when a rule could derive it", {
@@ -1352,4 +1352,48 @@ test_that("a generic row standing for a short form is dropped for the whole", {
     unique(audit$status[audit$variable_name == "mh_distress_self"]),
     "dropped_part"
   )
+})
+
+test_that("excluded screen-time values are marked, and what is built from them", {
+  reg <- repo_registries()
+  # Unit a sums watching and gaming; unit b has a dedicated total.
+  rows <- tibble::tibble(
+    st_total = c(NA, NA, NA, NA, 30, 6, 5, NA),
+    st_watch = c(30, 2, NA, 2, 2, 2, 2, 2),
+    st_game = c(1, 1, 1, 26, 1, 1, 1, 1)
+  )
+  unit <- rep(c("a", "b"), each = 4)
+  out <- prepare_exposures(rows, unit, unit, reg$exposures)
+  made <- out$exposures
+  marker <- out$excluded
+  expect_equal(marker$st_watch, c(TRUE, rep(FALSE, 7)))
+  expect_equal(marker$st_game, c(FALSE, FALSE, FALSE, TRUE, rep(FALSE, 4)))
+  expect_equal(marker$st_total, c(rep(FALSE, 4), TRUE, FALSE, FALSE, FALSE))
+  # The summed total is missing in rows 1, 3 and 4; excluded only where a
+  # value it is built from is excluded, so row 3 is merely missing. The
+  # dedicated total is excluded in row 5 and merely missing in row 8.
+  expect_equal(
+    is.na(made$total_screen),
+    c(TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE)
+  )
+  expect_equal(
+    marker$total_screen,
+    c(TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE)
+  )
+  # The rest of screen use beside watching is gaming in unit a, so it is
+  # excluded where gaming is.
+  expect_equal(
+    marker$other_watch[1:4],
+    c(FALSE, FALSE, FALSE, TRUE)
+  )
+  expect_equal(marker$other_game[1:4], c(TRUE, FALSE, FALSE, FALSE))
+  # Nothing over the limit: no marker at all.
+  plain <- prepare_exposures(
+    tibble::tibble(st_watch = c(1, 2), st_game = c(1, 1)),
+    c("a", "a"),
+    c("a", "a"),
+    reg$exposures
+  )
+  expect_equal(ncol(plain$excluded), 0)
+  expect_equal(nrow(plain$excluded), 2)
 })

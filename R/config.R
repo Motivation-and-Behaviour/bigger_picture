@@ -311,7 +311,9 @@ bp_build_sections <- function() {
       "descriptives",
       "onestage_rows",
       "mapping_status",
-      "mapping_count"
+      "mapping_count",
+      "over_limit",
+      "prepared_arms"
     ),
     models = c(
       "stage1",
@@ -332,22 +334,35 @@ bp_build_sections <- function() {
       "stage1_sex_imputed",
       "stage1_ses_imputed_fits",
       "stage1_ses_imputed",
-      "total_items"
+      "total_items",
+      paste0("stage1_", bp_refit_variants()$short, "_fits"),
+      paste0("stage1_", bp_refit_variants()$short),
+      "stage1_family_imputed_fits",
+      "stage1_family_imputed",
+      "imputed_arms",
+      "imputation_review_arms",
+      "stage1_arms_fits",
+      "stage1_arms"
     )
   )
 }
 
-# The model workers `make.R` uses for the models section.
+# The model workers `make.R` uses for the models section. A worker holds a
+# dataset's prepared tables, a changed copy where it fits a sensitivity
+# analysis, and all of the dataset's imputations, and keeps what it has
+# grown to between targets: about 5 GB each on 125 GB of memory, and over
+# 12 GB for the larger datasets. Sixteen workers ran the machine down to
+# 24 GB available on 3 December 2026; nine left 52 GB at the lowest.
 bp_model_workers_wide <- function() {
-  16L
+  9L
 }
 
 # The model workers `make.R` uses for a dataset whose prepared table is
 # large. Each worker fitting such a dataset holds the whole table and its
-# imputations, about 8 GB for the largest, so sixteen at once do not fit
-# in memory; the other datasets need a fraction of that.
+# imputations, so far fewer fit at once; the other datasets need a
+# fraction of that.
 bp_model_workers_heavy <- function() {
-  6L
+  4L
 }
 
 # A dataset is fitted with the smaller pool where its stored prepared

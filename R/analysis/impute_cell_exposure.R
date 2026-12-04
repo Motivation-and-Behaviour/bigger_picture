@@ -40,6 +40,11 @@
 #' @param moderated TRUE for a model of moderation: `data` then has a
 #'   numeric `moderator`, known on every row, and the exposure's model also
 #'   holds the moderator and its product with the outcome (DR-0019).
+#' @param extra Further columns of `data` that the analysis model adjusts
+#'   for beside the tier covariates (the trial arm; the family tier's
+#'   covariates), to be predictors too, so that an imputed exposure keeps
+#'   its relation with them. A category's unknown values are a group of
+#'   their own; a score's take the mean, with a marker.
 #' @return `data` with imputed values of `x` (and `other`) filled in, and
 #'   the attribute `imputed`, the number of rows whose `x` was imputed. If
 #'   the draw failed nothing is filled, and the attribute `failed` holds
@@ -48,7 +53,8 @@ impute_cell_exposure <- function(
   data,
   seed,
   settings = default_analysis_settings(),
-  moderated = FALSE
+  moderated = FALSE,
+  extra = character()
 ) {
   n <- nrow(data)
   targets <- intersect(c("x", "other"), names(data))
@@ -123,6 +129,19 @@ impute_cell_exposure <- function(
     values <- data[[name]]
     if (!all(is.na(values))) {
       predictors[[name]] <- dplyr::coalesce(values, "(unknown)")
+    }
+  }
+  for (name in intersect(extra, names(data))) {
+    values <- data[[name]]
+    if (all(is.na(values))) {
+      next
+    }
+    if (is.numeric(values)) {
+      unknown <- is.na(values)
+      predictors[[name]] <- ifelse(unknown, mean(values, na.rm = TRUE), values)
+      predictors[[paste0(name, ".unknown")]] <- as.numeric(unknown)
+    } else {
+      predictors[[name]] <- dplyr::coalesce(as.character(values), "(unknown)")
     }
   }
   # A model of moderation estimates how the relation between screen use

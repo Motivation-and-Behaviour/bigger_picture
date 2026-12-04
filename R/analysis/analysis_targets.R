@@ -217,6 +217,48 @@ analysis_targets <- function(harmonise_plan) {
       )
     )
   )
+  # A variant changes the prepared tables and then fits, so it reads the
+  # preparation step's settings as well as the imputed models'.
+  shared <- c(
+    shared,
+    list(targets::tar_target_raw(
+      "settings_variant",
+      quote(settings[union(bp_imputed_model_settings(), bp_prepare_settings())])
+    ))
+  )
+  # The cells of each sensitivity analysis fitted on changed prepared
+  # tables: its own target, so a change to another model's cells does not
+  # fit it again.
+  refit_variants <- bp_refit_variants()
+  shared <- c(
+    shared,
+    lapply(seq_len(nrow(refit_variants)), function(i) {
+      targets::tar_target_raw(
+        paste0("cells_", refit_variants$short[i]),
+        bquote(dplyr::distinct(model_cells[
+          model_cells$model_name %in% .(refit_variants$model_name[i]),
+          c("exposure", "outcome")
+        ]))
+      )
+    })
+  )
+  shared <- c(
+    shared,
+    list(targets::tar_target_raw(
+      "cells_family",
+      quote(dplyr::distinct(model_cells[
+        model_cells$model_name %in% "covariates_family",
+        c("exposure", "outcome")
+      ]))
+    )),
+    list(targets::tar_target_raw(
+      "cells_arms",
+      quote(dplyr::distinct(model_cells[
+        model_cells$model_name %in% "sens_all_arms",
+        c("exposure", "outcome")
+      ]))
+    ))
+  )
   if (nrow(harmonise_plan) == 0) {
     return(shared)
   }
@@ -291,9 +333,58 @@ analysis_targets <- function(harmonise_plan) {
       )
     )
   }
+  # A sensitivity analysis fitted on changed prepared tables: the first
+  # tier in groups of imputations, as the main fits are, then combined, or
+  # the main model's slopes where the variant changes nothing.
+  variant_fits <- function(short, variant) {
+    fits <- paste0("stage1_", short, "_fits")
+    cells <- as.name(paste0("cells_", short))
+    list(
+      targets::tar_target_raw(
+        fits,
+        bquote(fit_stage1_variant(
+          prepared,
+          .(variant),
+          exceptions,
+          bind_imputations(imputed),
+          imputation_review,
+          imputation_groups,
+          .(cells),
+          outcome_registry,
+          exposure_registry,
+          dataschema,
+          settings_variant,
+          over_limit = .(
+            if (variant == "implausible_retained") quote(over_limit)
+          )
+        )),
+        pattern = quote(map(imputation_groups)),
+        iteration = "list",
+        retrieval = "worker",
+        memory = "transient",
+        garbage_collection = TRUE,
+        resources = model_level
+      ),
+      targets::tar_target_raw(
+        paste0("stage1_", short),
+        bquote(combine_stage1_variant(
+          .(as.name(fits)),
+          imputation_index,
+          stage1_imputed,
+          .(cells)
+        )),
+        memory = "transient",
+        garbage_collection = TRUE,
+        resources = model_level
+      )
+    )
+  }
   per_dataset <- tarchetypes::tar_map(
     values = values,
     names = "dataset_key",
+    lapply(seq_len(nrow(refit_variants)), function(i) {
+      variant_fits(refit_variants$short[i], refit_variants$variant[i])
+    }),
     targets::tar_target_raw(
       "dataset_info",
       quote(analysis_dataset_info(analysis_datasets, dataset_id))
@@ -307,6 +398,22 @@ analysis_targets <- function(harmonise_plan) {
         invariants,
         exposure_registry,
         settings_summary
+      )),
+      memory = "transient",
+      garbage_collection = TRUE,
+      resources = row_level
+    ),
+    # The values over the plausibility limit, for the sensitivity analysis
+    # that keeps them: read from the harmonised rows, so it runs with the
+    # targets that load whole datasets.
+    targets::tar_target_raw(
+      "over_limit",
+      quote(list_over_limit(
+        harmonised,
+        dataset_info,
+        exposure_registry,
+        exceptions,
+        settings_prepare
       )),
       memory = "transient",
       garbage_collection = TRUE,
@@ -461,6 +568,9 @@ analysis_targets <- function(harmonise_plan) {
       quote(other_cells),
       adjust_other = TRUE
     ),
+    # The family tier (DR-0015), a sensitivity analysis: tier 2 and the
+    # family covariates each unit records.
+    imputed_fits("stage1_family_imputed", quote(cells_family), tiers = 4L),
     imputed_fits("stage1_sex_imputed", quote(sex_cells), moderator = "sex"),
     imputed_fits("stage1_ses_imputed", quote(ses_cells), moderator = "ses"),
     targets::tar_target_raw(
@@ -540,6 +650,101 @@ analysis_targets <- function(harmonise_plan) {
       resources = row_level
     )
   )
+
+  # The sensitivity analysis that keeps every trial arm, with the arm as a
+  # covariate: only the trials are prepared, imputed and fitted again, and
+  # which datasets those are is read from their mappings when the pipeline
+  # is defined.
+  trials <- find_trial_datasets(values$dataset_id)
+  arm_values <- values[values$dataset_id %in% trials, ]
+  arm_values$arm_info <- rlang::syms(
+    paste0("dataset_info_", arm_values$dataset_key)
+  )
+  arm_values$arm_exceptions <- rlang::syms(
+    paste0("exceptions_", arm_values$dataset_key)
+  )
+  per_trial <- if (nrow(arm_values) == 0) {
+    NULL
+  } else {
+    tarchetypes::tar_map(
+      values = arm_values,
+      names = "dataset_key",
+      targets::tar_target_raw(
+        "prepared_arms",
+        quote(prepare_analysis_data(
+          harmonised,
+          arm_info,
+          outcome_registry,
+          exposure_registry,
+          derivation_registry,
+          dataschema,
+          arm_exceptions,
+          settings_prepare,
+          total_status = total_mapping_status(harmonisation_config$variables),
+          all_arms = TRUE
+        )),
+        memory = "transient",
+        garbage_collection = TRUE,
+        resources = row_level
+      ),
+      targets::tar_target_raw(
+        "imputed_arms",
+        quote(impute_dataset(
+          prepared_arms,
+          outcome_registry,
+          exposure_registry,
+          imputation_index,
+          settings_imputation
+        )),
+        pattern = quote(map(imputation_index)),
+        iteration = "list",
+        memory = "transient",
+        garbage_collection = TRUE,
+        resources = model_level
+      ),
+      targets::tar_target_raw(
+        "imputation_review_arms",
+        quote(review_imputation(
+          prepared_arms,
+          bind_imputations(imputed_arms),
+          outcome_registry,
+          exposure_registry,
+          settings_imputation
+        )),
+        memory = "transient",
+        garbage_collection = TRUE,
+        resources = model_level
+      ),
+      targets::tar_target_raw(
+        "stage1_arms_fits",
+        quote(fit_stage1_imputations(
+          prepared_arms,
+          bind_imputations(imputed_arms),
+          imputation_review_arms,
+          imputation_groups,
+          cells_arms,
+          outcome_registry,
+          dataschema,
+          settings_imputed_model,
+          tiers = 1L,
+          extra_covariates = "rct_arm"
+        )),
+        pattern = quote(map(imputation_groups)),
+        iteration = "list",
+        retrieval = "worker",
+        memory = "transient",
+        garbage_collection = TRUE,
+        resources = model_level
+      ),
+      targets::tar_target_raw(
+        "stage1_arms",
+        quote(combine_stage1_imputations(stage1_arms_fits, imputation_index)),
+        memory = "transient",
+        garbage_collection = TRUE,
+        resources = model_level
+      )
+    )
+  }
 
   bind <- function(name, from, part) {
     tarchetypes::tar_combine_raw(
@@ -1137,6 +1342,7 @@ analysis_targets <- function(harmonise_plan) {
             "sens_compatible_only"
           ),
           label_models(tree_fixed_study, model_cells, "sens_fixed_study"),
+          variant_trees,
           label_models(
             tree_year_recorded,
             model_cells,
@@ -1348,5 +1554,103 @@ analysis_targets <- function(harmonise_plan) {
     )
   )
 
-  list(shared, per_dataset, combined, reports)
+  # Each refitted sensitivity analysis: its slopes from every dataset,
+  # pooled up the tree with a row for anything the main model has and it
+  # does not, and the trees together under their models' names.
+  variant_combined <- lapply(seq_len(nrow(refit_variants)), function(i) {
+    short <- refit_variants$short[i]
+    slopes <- as.name(paste0("stage1_", short, "_all"))
+    cells <- as.name(paste0("cells_", short))
+    list(
+      tarchetypes::tar_combine_raw(
+        paste0("stage1_", short, "_all"),
+        per_dataset[[paste0("stage1_", short)]],
+        command = quote(dplyr::bind_rows(!!!.x))
+      ),
+      targets::tar_target_raw(
+        paste0("tree_", short),
+        bquote(mark_rows_gone(
+          pool_tree(
+            .(slopes),
+            outcome_registry,
+            slope_correlations_all,
+            settings_tree
+          ),
+          tree_imputed[tree_imputed$exposure %in% .(cells)$exposure, ]
+        ))
+      )
+    )
+  })
+  labelled <- lapply(seq_len(nrow(refit_variants)), function(i) {
+    bquote(label_models(
+      .(as.name(paste0("tree_", refit_variants$short[i]))),
+      model_cells,
+      .(refit_variants$model_name[i])
+    ))
+  })
+  variant_combined <- c(
+    variant_combined,
+    list(
+      tarchetypes::tar_combine_raw(
+        "stage1_family_imputed_all",
+        per_dataset[["stage1_family_imputed"]],
+        command = quote(dplyr::bind_rows(!!!.x))
+      ),
+      targets::tar_target_raw(
+        "tree_family",
+        quote(pool_tree(
+          stage1_family_imputed_all,
+          outcome_registry,
+          slope_correlations_all,
+          settings_tree
+        ))
+      )
+    )
+  )
+  labelled <- c(
+    labelled,
+    list(quote(label_models(tree_family, model_cells, "covariates_family")))
+  )
+  if (!is.null(per_trial)) {
+    variant_combined <- c(
+      variant_combined,
+      list(
+        tarchetypes::tar_combine_raw(
+          "stage1_arms_all",
+          per_trial[["stage1_arms"]],
+          command = bquote(combine_arm_slopes(
+            dplyr::bind_rows(!!!.x),
+            stage1_imputed_all,
+            cells_arms,
+            .(trials)
+          ))
+        ),
+        targets::tar_target_raw(
+          "tree_arms",
+          quote(mark_rows_gone(
+            pool_tree(
+              stage1_arms_all,
+              outcome_registry,
+              slope_correlations_all,
+              settings_tree
+            ),
+            tree_imputed[tree_imputed$exposure %in% cells_arms$exposure, ]
+          ))
+        )
+      )
+    )
+    labelled <- c(
+      labelled,
+      list(quote(label_models(tree_arms, model_cells, "sens_all_arms")))
+    )
+  }
+  variant_combined <- c(
+    variant_combined,
+    list(targets::tar_target_raw(
+      "variant_trees",
+      as.call(c(list(quote(dplyr::bind_rows)), labelled))
+    ))
+  )
+
+  list(shared, per_dataset, per_trial, combined, variant_combined, reports)
 }
