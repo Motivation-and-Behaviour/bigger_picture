@@ -116,7 +116,11 @@ Rows on the path from screen use to the outcome are left alone because the prere
 - `fit_stage1()` fits the tiers asked for and records the tier, the measures used and the tier 1 slope on the tier's rows; `compare_stage2_tiers()` sets each further tier beside tier 1.
 - The feasibility report counts the datasets each tier keeps and the datasets with a negative-control row.
 - The four negative-control rows have the role `negative_control` in the outcome registry.
-- Not yet built: the sensitivity tier and the models of the negative-control outcomes.
+- The sensitivity tier is tier 4 of `fit_stage1()` (built 2 December 2026): tier 2's socioeconomic measure and one row of each kind of family covariate the unit records (`bp_family_covariates()`: family structure, parental mental health, parenting, family functioning, siblings, the home learning environment and physical maturity), a score as a number and a category as groups.
+  A unit is fitted where it reaches tier 2 and records at least one kind.
+  These covariates are not imputed, so that the imputations behind the primary models are not changed by a sensitivity analysis: a row without one the unit uses is left out and counted.
+  Each estimate lists what it adjusted for, and gives the tier 1 and the tier 2 slope on its own rows.
+- Not yet built: the models of the negative-control outcomes.
 
 ---
 

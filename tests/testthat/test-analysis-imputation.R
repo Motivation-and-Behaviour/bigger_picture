@@ -519,6 +519,45 @@ test_that("an imputed exposure never makes a model fittable", {
   expect_true(stage1_may_impute(enough, "linear", linear_only))
 })
 
+test_that("an excluded value of screen use is left out, not imputed", {
+  reg <- imputation_registries()
+  cell <- tibble::tibble(exposure = "st_game", outcome = "mh_dep_self")
+  # Forty children report gaming over the plausibility limit, and another
+  # sixty have no value at all.
+  edit <- function(rows) {
+    set.seed(74)
+    rows$st_socmedia <- NA_real_
+    at <- sample(nrow(rows), 100)
+    rows$st_game[at[1:40]] <- 30
+    rows$st_game[at[41:100]] <- NA
+    rows
+  }
+  prepared <- imputation_prepare("9995", reg, edit)
+  expect_equal(sum(prepared$excluded$st_game), 40)
+  expect_true(all(is.na(prepared$exposures$st_game[prepared$excluded$st_game])))
+  expect_equal(sum(is.na(prepared$exposures$st_game)), 100)
+  expect_equal(sum(exposure_excluded(prepared, "st_game")), 40)
+  # A row with no excluded value has no marker to read.
+  expect_false(any(exposure_excluded(prepared, "st_watch")))
+  imputed <- impute_all(prepared, reg, m = 5L)
+  pooled <- fit_imputed(prepared, imputed, cell, reg, 5L)
+  complete <- fit_stage1(prepared, cell, reg$outcomes, reg$schema)
+  expect_equal(pooled$status, "fitted")
+  # The sixty missing values are imputed; the forty excluded ones are not,
+  # and their rows are not in the model.
+  expect_equal(pooled$n_exposure_imputed, 60)
+  expect_equal(pooled$n_exposure_excluded, 40)
+  expect_equal(pooled$n, complete$n + 60)
+  expect_equal(complete$n_exposure_excluded, 40)
+  # With the marker taken away the model would impute them, as it did
+  # before the two were told apart.
+  unmarked <- prepared
+  unmarked$excluded <- NULL
+  before <- fit_imputed(unmarked, imputed, cell, reg, 5L)
+  expect_equal(before$n, complete$n + 100)
+  expect_equal(before$n_exposure_imputed, 100)
+})
+
 test_that("imputation removes the bias of complete cases", {
   reg <- imputation_registries()
   cell <- tibble::tibble(exposure = "st_game", outcome = "mh_dep_self")
@@ -774,4 +813,168 @@ test_that("a child's sex is the same at every wave after imputation", {
   )
   # The seed of an imputation is never missing.
   expect_false(is.na(imputation_seed(1, "a", 2)))
+})
+
+test_that("every trial arm can be kept, with the arm as a covariate", {
+  reg <- imputation_registries()
+  cell <- tibble::tibble(exposure = "st_game", outcome = "mh_dep_self")
+  # A two-wave trial: half the children are treated, and after baseline
+  # the treated game more and score higher, so the arm confounds the two.
+  edit <- function(rows) {
+    set.seed(75)
+    rows$st_socmedia <- NA_real_
+    treated <- rows$participant_id %in%
+      sample(
+        unique(rows$participant_id),
+        dplyr::n_distinct(rows$participant_id) / 2
+      )
+    rows$rct_arm <- ifelse(treated, "Intervention", "Control")
+    after <- treated & rows$wave == "2"
+    rows$st_game[after] <- rows$st_game[after] + 2
+    rows$mh_dep_self[after] <- rows$mh_dep_self[after] +
+      2 * stats::sd(rows$mh_dep_self, na.rm = TRUE)
+    rows
+  }
+  rows <- imputation_mock$data[imputation_mock$data$dataset_id == "9992", ]
+  rows[] <- lapply(rows, function(x) if (is.factor(x)) as.character(x) else x)
+  info <- tibble::tibble(
+    dataset_id = "9992",
+    baseline_wave = "1",
+    wave_order = NA_character_,
+    notes = NA_character_,
+    included = TRUE
+  )
+  prepare <- function(all_arms) {
+    prepare_analysis_data(
+      edit(rows),
+      info,
+      reg$outcomes,
+      reg$exposures,
+      reg$derivations,
+      reg$schema,
+      read_analysis_exceptions(character(), reg$schema, reg$outcomes),
+      all_arms = all_arms
+    )
+  }
+  main <- prepare(FALSE)
+  arms <- prepare(TRUE)
+  # The main analysis keeps baseline and the control arm; this keeps all.
+  second <- function(prepared) {
+    table(prepared$base$rct_arm[prepared$base$wave == "2"])
+  }
+  expect_equal(names(second(main)), "Control")
+  expect_setequal(names(second(arms)), c("Control", "Intervention"))
+  expect_equal(nrow(arms$base), nrow(edit(rows)))
+  expect_true(any(main$dropped$reason == "trial_arm_after_baseline"))
+  expect_false(any(arms$dropped$reason == "trial_arm_after_baseline"))
+
+  plain <- fit_stage1(arms, cell, reg$outcomes, reg$schema)
+  adjusted <- fit_stage1(
+    arms,
+    cell,
+    reg$outcomes,
+    reg$schema,
+    extra_covariates = "rct_arm"
+  )
+  wave <- function(fit, wave) fit[grepl(paste0("\\|", wave, "\\|"), fit$unit), ]
+  # At the second wave the arm is in the model and takes up what it
+  # confounds; at baseline both arms are there too and it changes little.
+  expect_match(wave(adjusted, 2)$covariates, "rct_arm")
+  expect_no_match(wave(plain, 2)$covariates, "rct_arm")
+  expect_gt(wave(plain, 2)$estimate - wave(adjusted, 2)$estimate, 0.05)
+  expect_equal(wave(adjusted, 2)$n, wave(plain, 2)$n)
+  # A child with no recorded arm keeps their row, as a group of their own.
+  unknown <- arms
+  unknown$base$rct_arm[which(unknown$base$wave == "2")[1:40]] <- NA
+  kept <- fit_stage1(
+    unknown,
+    cell,
+    reg$outcomes,
+    reg$schema,
+    extra_covariates = "rct_arm"
+  )
+  expect_equal(wave(kept, 2)$n, wave(plain, 2)$n)
+  # Where screen use is imputed, the arm is in its model: the draws differ
+  # from those made without it, and the main models' draws are untouched.
+  gaps <- arms
+  set.seed(77)
+  gaps$exposures$st_game[sample(nrow(gaps$base), 300)] <- NA
+  imputed <- impute_all(gaps, reg, m = 2L)
+  with_arm <- fit_imputed(
+    gaps,
+    imputed,
+    cell,
+    reg,
+    2L,
+    extra_covariates = "rct_arm"
+  )
+  without <- fit_imputed(gaps, imputed, cell, reg, 2L)
+  again <- fit_imputed(gaps, imputed, cell, reg, 2L)
+  expect_equal(without$estimate, again$estimate)
+  expect_gt(wave(with_arm, 2)$n_exposure_imputed, 0)
+  frame <- stage1_frame(gaps$base)
+  rows <- frame[gaps$base$wave == "2", ]
+  rows$x <- gaps$exposures$st_game[gaps$base$wave == "2"]
+  rows$y <- gaps$outcomes_z$mh_dep_self[gaps$base$wave == "2"]
+  rows$rct_arm <- gaps$base$rct_arm[gaps$base$wave == "2"]
+  rows <- rows[!is.na(rows$y), ]
+  settings <- imputation_settings()
+  plain_draw <- impute_cell_exposure(rows, 1L, settings)
+  expect_equal(
+    plain_draw$x,
+    impute_cell_exposure(rows, 1L, settings, extra = character())$x
+  )
+  arm_draw <- impute_cell_exposure(rows, 1L, settings, extra = "rct_arm")
+  filled <- is.na(rows$x) & !is.na(arm_draw$x)
+  expect_gt(sum(filled), 20)
+  # The treated game two hours more, and an imputed value now knows it.
+  gap <- function(draw) {
+    mean(draw$x[filled & rows$rct_arm == "Intervention"]) -
+      mean(draw$x[filled & rows$rct_arm == "Control"])
+  }
+  expect_gt(gap(arm_draw), gap(plain_draw) + 0.5)
+  # A unit with one arm has no arm to adjust for: the model is the plain
+  # one.
+  one <- fit_stage1(
+    main,
+    cell,
+    reg$outcomes,
+    reg$schema,
+    extra_covariates = "rct_arm"
+  )
+  alone <- fit_stage1(main, cell, reg$outcomes, reg$schema)
+  expect_no_match(wave(one, 2)$covariates, "rct_arm")
+  expect_equal(wave(one, 2)$estimate, wave(alone, 2)$estimate)
+})
+
+test_that("the trials' slopes with all arms sit beside the others' main slopes", {
+  main <- tibble::tibble(
+    dataset_id = c("1", "1", "2", "2", "2"),
+    exposure = c("st_watch", "st_watch", "st_watch", "st_game", "st_watch"),
+    outcome = c("a", "a", "a", "a", "a"),
+    tier = c(1L, 1L, 1L, 1L, 2L),
+    estimate = c(0.1, 0.2, 0.3, 0.4, 0.5)
+  )
+  arms <- tibble::tibble(
+    dataset_id = "1",
+    exposure = "st_watch",
+    outcome = "a",
+    tier = 1L,
+    estimate = 0.9
+  )
+  cells <- tibble::tibble(exposure = "st_watch", outcome = "a")
+  out <- combine_arm_slopes(arms, main, cells, "1")
+  # The trial's main slopes are replaced; the other dataset keeps its
+  # first-tier slope for the model's cell only.
+  expect_equal(out$estimate, c(0.9, 0.3))
+  expect_equal(out$refitted, c(TRUE, FALSE))
+  expect_equal(combine_arm_slopes(NULL, main, cells, "1")$estimate, 0.3)
+  stray <- arms
+  stray$dataset_id <- "2"
+  expect_error(combine_arm_slopes(stray, main, cells, "1"), "not a trial")
+  # The trials are read from the mappings.
+  withr::local_dir(repo_root)
+  expect_true("1639" %in% find_trial_datasets(c("1639", "18")))
+  expect_false("18" %in% find_trial_datasets(c("1639", "18")))
+  expect_length(find_trial_datasets("0"), 0)
 })

@@ -152,6 +152,10 @@ Predictive mean matching needs no assumption about the shape of a variable's dis
 - `review_imputation()` holds the checks, and `analysis/reports/imputation.qmd` reports what was imputed.
 - Settings: `imputations`, `imputation_iterations`, `impute_min_observed`, `impute_min_observed_age`, `impute_min_correlation`, `impute_exposure_models`.
 - Model list rows `sens_complete_case` and `covariates_tier3_complete_case` are the complete-case analyses reported beside the imputed ones.
+- A value of screen use that was excluded is not imputed: its row is left out of that exposure's models (DR-0011, amended 2 December 2026).
+- The sensitivity analyses that change a dataset's prepared tables without changing its rows (`vary_prepared()`) use the stored imputations of its covariates, and each model's screen use is imputed afresh on the changed data; only the first covariate tier is fitted, so sex is the one imputed covariate that enters, and it is not imputed again for each variant.
+  The analysis that keeps every trial arm has rows the main analysis leaves out, so its datasets are imputed again.
+- Where a model adjusts for something beyond the tier covariates (the trial arm; the family tier's covariates), that is in the exposure's model too, as a predictor; the family tier's covariates are not themselves imputed.
 - `tests/testthat/test-analysis-imputation.R` holds the known answers, among them a case where complete cases are biased and imputation is not, and a case where an outcome is unrelated to the rest of its family and its slope is not weakened.
 
 ---

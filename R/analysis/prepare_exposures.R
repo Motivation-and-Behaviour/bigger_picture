@@ -13,8 +13,9 @@
 #' @param left_out The dataset's `exclude` exceptions about exposure rows
 #'   (`variable_name`, `wave` and `reason`): each blanks its row at that
 #'   wave, or at every wave, and is recorded in the audit.
-#' @return A list: `exposures` (one row per base row) and `audit` (one row
-#'   per wave and exposure row with any value).
+#' @return A list: `exposures` (one row per base row), `audit` (one row
+#'   per wave and exposure row with any value) and `excluded`, which marks
+#'   the values the plausibility limit excluded (`mark_excluded_exposures()`).
 prepare_exposures <- function(
   rows,
   wave,
@@ -33,6 +34,7 @@ prepare_exposures <- function(
   ]
   wave <- as.character(wave)
   exposures <- tibble::tibble(.rows = nrow(rows))
+  over_limit <- tibble::tibble(.rows = nrow(rows))
   audit <- list()
 
   for (i in seq_len(nrow(registry))) {
@@ -47,6 +49,9 @@ prepare_exposures <- function(
     observed <- !is.na(values)
     values[over] <- NA_real_
     exposures[[variable]] <- values
+    if (any(over)) {
+      over_limit[[variable]] <- over
+    }
     audit[[variable]] <- dplyr::summarise(
       tibble::tibble(wave = wave, observed = observed, over = over),
       n_values = sum(.data$observed),
@@ -117,5 +122,92 @@ prepare_exposures <- function(
     dedicated_waves = dedicated_waves,
     parts = parts
   )
-  list(exposures = dplyr::bind_cols(exposures, total), audit = audit)
+  exposures <- dplyr::bind_cols(exposures, total)
+  list(
+    exposures = exposures,
+    audit = audit,
+    excluded = mark_excluded_exposures(exposures, over_limit)
+  )
+}
+
+#' Which screen-time values are excluded, not merely missing
+#'
+#' A value excluded from the analysis stays excluded and is not imputed
+#' (DR-0011), where a missing value is imputed within each model. The two
+#' look the same in the exposure table, so the excluded ones are marked
+#' here, and a model leaves a row out where its exposure is marked
+#' (`exposure_excluded()`).
+#'
+#' A derived value is excluded where it is missing because a value it is
+#' built from is excluded: the total where one of its rows is, and the
+#' rest of a child's screen use beside a class where the total or one of
+#' the other rows is.
+#'
+#' @param exposures The exposure table, with the derived total's columns.
+#' @param excluded A tibble with a logical column for each screen-time row
+#'   that has excluded values, TRUE where a value was excluded.
+#' @return `excluded` with `total_screen` and `other_<class>` columns
+#'   added where any of their values is excluded. A column that is absent
+#'   has no excluded value.
+mark_excluded_exposures <- function(exposures, excluded) {
+  n <- nrow(exposures)
+  if (ncol(excluded) == 0 || !"total_rows" %in% names(exposures)) {
+    return(excluded)
+  }
+  marked <- function(columns) {
+    out <- rep(FALSE, n)
+    for (column in intersect(columns, names(excluded))) {
+      out <- out | excluded[[column]]
+    }
+    out
+  }
+  built_from <- strsplit(
+    dplyr::coalesce(exposures$total_rows, ""),
+    "|",
+    fixed = TRUE
+  )
+  sets <- unique(exposures$total_rows[!is.na(exposures$total_rows)])
+  total <- rep(FALSE, n)
+  others <- grep("^other_", names(exposures), value = TRUE)
+  rest <- stats::setNames(
+    lapply(others, function(column) rep(FALSE, n)),
+    others
+  )
+  for (set in sets) {
+    rows <- exposures$total_rows %in% set
+    parts <- strsplit(set, "|", fixed = TRUE)[[1]]
+    total[rows] <- marked(parts)[rows]
+    for (column in others) {
+      own <- paste0("st_", sub("^other_", "", column))
+      # A dedicated total less the class, or the sum of the other rows.
+      from <- if (identical(parts, "st_total")) parts else setdiff(parts, own)
+      rest[[column]][rows] <- marked(from)[rows]
+    }
+  }
+  total <- total & is.na(exposures$total_screen)
+  if (any(total)) {
+    excluded$total_screen <- total
+  }
+  for (column in others) {
+    flag <- rest[[column]] & is.na(exposures[[column]])
+    if (any(flag)) {
+      excluded[[column]] <- flag
+    }
+  }
+  excluded
+}
+
+#' Whether each row's value of an exposure is excluded
+#'
+#' @param prepared A dataset's prepared tables.
+#' @param column A column of the exposure table.
+#' @return A logical vector, one element per row: TRUE where the value was
+#'   excluded, so that the row is left out of the exposure's models and
+#'   the value is not imputed.
+exposure_excluded <- function(prepared, column) {
+  marker <- prepared$excluded[[column]]
+  if (is.null(marker)) {
+    return(rep(FALSE, nrow(prepared$base)))
+  }
+  marker %in% TRUE
 }

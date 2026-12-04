@@ -172,7 +172,8 @@ test_that("the pipeline does not follow the fallback to the settings", {
 
 test_that("the build sections match the pools the targets run in", {
   skip_if_not_installed("tarchetypes")
-  plan <- tibble::tibble(dataset_key = "BPIPD_9991", dataset_id = "9991")
+  # A trial, so that the targets of the analysis keeping every arm exist.
+  plan <- tibble::tibble(dataset_key = "BPIPD_1639", dataset_id = "1639")
   withr::local_dir(repo_root)
   targets_list <- unlist(analysis_targets(plan))
   name <- vapply(targets_list, function(target) target$settings$name, "")
@@ -185,8 +186,8 @@ test_that("the build sections match the pools the targets run in", {
     character(1)
   )
   sections <- bp_build_sections()
-  prefix <- sub("_BPIPD_9991$", "", name)
-  per_dataset <- grepl("_BPIPD_9991$", name)
+  prefix <- sub("_BPIPD_1639$", "", name)
+  per_dataset <- grepl("_BPIPD_1639$", name)
   # Every target in the model pool is built in the models section, and
   # nothing in that section loads a whole dataset.
   expect_setequal(prefix[pool == "model"], sections$models)

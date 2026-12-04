@@ -44,6 +44,15 @@
 #'   one is unknown are left out, and groups of fewer than five rows are
 #'   merged. A further tier also gives the tier 1 slope on its own rows
 #'   (`tier1_same_rows_estimate`);
+#' - tier 4 is the family tier, a sensitivity analysis (DR-0015): tier 2
+#'   and, of the family environment and the child's physical maturity,
+#'   whatever the unit records (`bp_family_covariates()`), one row from
+#'   each kind. A unit that records none is not fitted at this tier. These
+#'   covariates are not imputed, so a row without one the unit uses is
+#'   left out and counted in `n_no_covariate`; a score enters as a number
+#'   and a category as groups. Beside the tier 1 slope on its own rows it
+#'   gives the tier 2 slope on them (`tier2_same_rows_estimate`), since
+#'   what the family covariates add is read against tier 2;
 #' - a unit is fitted on the rows that have everything its model reads
 #'   (after imputation, where that is asked for), and only with at least
 #'   the minimum
@@ -59,7 +68,7 @@
 #' @param outcome_registry The outcome registry.
 #' @param dataschema The dataschema, for the level order of ordinal rows.
 #' @param settings From `analysis_settings()`.
-#' @param tiers The covariate tiers to fit each cell at, among 1, 2 and 3.
+#' @param tiers The covariate tiers to fit each cell at, among 1 to 4.
 #' @param adjust_other Also adjust for the rest of the child's screen use
 #'   (`other_<exposure>` from `derive_total_screen()`): the secondary family
 #'   in which one content class is adjusted for the others. Rows without it
@@ -74,9 +83,16 @@
 #'   (`impute_cell_exposure()`); `settings` then needs the imputation
 #'   settings. It may also hold `other_waves`, an environment in which each
 #'   exposure's mean over a child's other waves is kept, so that fits of
-#'   several imputations of one dataset work it out once. `n_exposure_imputed` counts the rows filled, and
+#'   several imputations of one dataset work it out once.
+#'   `n_exposure_imputed` counts the rows filled, `n_exposure_excluded`
+#'   the rows left out because their value of the exposure is excluded and
+#'   so is not imputed (`exposure_excluded()`), and
 #'   `exposure_imputation_failed` gives the reason where a draw failed and
 #'   the rows were left as they were.
+#' @param extra_covariates Columns of the base table added to every model
+#'   as categories, in the units where they take more than one value: the
+#'   trial arm, for the sensitivity analysis that keeps all arms. A row
+#'   without a value is then left out.
 #' @param moderator NULL, or `"sex"` or `"ses"` for a model of moderation
 #'   (DR-0021): the model then also holds the product of screen use with the
 #'   unit's groups, `estimate` is the first group's slope less the second's
@@ -98,7 +114,8 @@ fit_stage1 <- function(
   tiers = 1L,
   adjust_other = FALSE,
   imputation = NULL,
-  moderator = NULL
+  moderator = NULL,
+  extra_covariates = character()
 ) {
   if (is.null(prepared) || nrow(prepared$base) == 0) {
     return(NULL)
@@ -124,6 +141,14 @@ fit_stage1 <- function(
   registry <- outcome_registry$rows
   levels_of <- function(variable) schema_level_count(variable, dataschema)
   frame <- stage1_frame(base)
+  # A row with no value of a further covariate keeps its place, as a
+  # group of its own, so the variant has the rows the main model has.
+  for (name in intersect(extra_covariates, names(base))) {
+    frame[[name]] <- dplyr::coalesce(
+      as.character(base[[name]]),
+      "(not recorded)"
+    )
+  }
   unit_rows <- split(seq_len(nrow(frame)), frame$unit)
   # Each exposure's mean over a child's other waves, kept between cells
   # and, where the caller hands one store to every imputation, between
@@ -137,6 +162,9 @@ fit_stage1 <- function(
     score_type <- registry$score_type[match(outcome, registry$variable_name)]
     model <- stage1_model_type(score_type, levels_of(outcome))
     x <- prepared$exposures[[exposure]]
+    # An excluded value is not a missing one: its row is left out of the
+    # exposure's models and nothing is imputed for it (DR-0011).
+    x_excluded <- exposure_excluded(prepared, exposure)
     other <- if (adjust_other) stage1_other_screen(prepared, exposure)
     y <- if (model == "linear" && outcome %in% names(prepared$outcomes_z)) {
       prepared$outcomes_z[[outcome]]
@@ -161,6 +189,12 @@ fit_stage1 <- function(
     for (unit in names(unit_rows)) {
       index <- unit_rows[[unit]]
       index <- index[!is.na(y[index])]
+      left_out <- x_excluded[index]
+      if (adjust_other) {
+        left_out <- left_out | other$excluded[index]
+      }
+      n_excluded <- sum(left_out)
+      index <- index[!left_out]
       if (is.null(imputation)) {
         index <- index[!is.na(x[index])]
       }
@@ -243,7 +277,14 @@ fit_stage1 <- function(
             )
           ),
           settings,
-          moderated = moderated
+          moderated = moderated,
+          # What the model adjusts for beyond the tier covariates is in
+          # the exposure's model too. The main models have none, and
+          # their draws are as they were.
+          extra = c(
+            extra_covariates,
+            if (4L %in% tiers) unlist(bp_family_covariates(), use.names = FALSE)
+          )
         )
         n_exposure_imputed <- attr(data, "imputed")
         exposure_imputation <- attr(data, "failed") %||% NA_character_
@@ -255,7 +296,18 @@ fit_stage1 <- function(
           model,
           settings,
           tier,
-          extra_terms = if (adjust_other) "other" else character(),
+          extra_terms = c(
+            if (adjust_other) "other",
+            # A further covariate enters where the unit's rows differ on it.
+            Filter(
+              function(name) {
+                name %in%
+                  names(data) &&
+                  dplyr::n_distinct(data[[name]], na.rm = TRUE) > 1
+              },
+              extra_covariates
+            )
+          ),
           moderator = moderator
         )
         if (moderated) {
@@ -270,6 +322,7 @@ fit_stage1 <- function(
         }
         fit$n_other_inconsistent <- n_inconsistent
         fit$n_exposure_imputed <- n_exposure_imputed
+        fit$n_exposure_excluded <- n_excluded
         fit$exposure_imputation_failed <- exposure_imputation
         fit$other_from <- if (adjust_other) {
           other$from[index[1]]
@@ -459,6 +512,17 @@ stage1_frame <- function(base) {
   for (covariate in bp_stage1_covariates()) {
     frame[[covariate]] <- as.character(column(covariate))
   }
+  # The family tier's covariates, where the dataset has them: a score as
+  # a number and a category as text.
+  family <- intersect(unlist(bp_family_covariates()), names(base))
+  for (covariate in family) {
+    values <- base[[covariate]]
+    frame[[covariate]] <- if (is.numeric(values)) {
+      as.numeric(values)
+    } else {
+      as.character(values)
+    }
+  }
   # Which covariate values were imputed, where `apply_imputation()` says.
   for (marker in grep("\\.imputed$", names(base), value = TRUE)) {
     frame[[marker]] <- base[[marker]]
@@ -496,8 +560,8 @@ fit_stage1_unit <- function(
   extra_terms = character(),
   moderator = NULL
 ) {
-  if (!tier %in% 1:3) {
-    stop("fit_stage1_unit(): `tier` must be 1, 2 or 3.", call. = FALSE)
+  if (!tier %in% 1:4) {
+    stop("fit_stage1_unit(): `tier` must be 1, 2, 3 or 4.", call. = FALSE)
   }
   # The groups of a model of moderation, where the caller has not already
   # settled them (it does so before imputing an exposure).
@@ -549,6 +613,8 @@ fit_stage1_unit <- function(
         covariate_imputed_share = NA_real_,
         tier1_same_rows_estimate = NA_real_,
         tier1_same_rows_se = NA_real_,
+        tier2_same_rows_estimate = NA_real_,
+        tier2_same_rows_se = NA_real_,
         terms_dropped = NA_character_,
         covariate_separation = NA,
         se_type = NA_character_,
@@ -657,8 +723,15 @@ fit_stage1_unit <- function(
     return(stop_with("no variation in the outcome"))
   }
   for (term in extra_terms) {
-    if (stats::sd(data[[term]]) == 0) {
-      return(stop_with(paste("no variation in", term)))
+    if (is.numeric(data[[term]])) {
+      if (stats::sd(data[[term]]) == 0) {
+        return(stop_with(paste("no variation in", term)))
+      }
+    } else if (dplyr::n_distinct(data[[term]]) < 2) {
+      # A category the model's rows no longer differ on adjusts nothing.
+      terms <- setdiff(terms, term)
+      covariates <- setdiff(covariates, term)
+      common$covariates <- paste(covariates, collapse = " + ")
     }
   }
   if (
@@ -787,9 +860,10 @@ fit_stage1_unit <- function(
         data,
         model,
         c(design$added, extra_terms),
-        design$added,
+        design$grouped,
         terms,
-        run
+        run,
+        family = design$family
       ),
       common
     )
@@ -884,7 +958,8 @@ stage1_other_screen <- function(prepared, exposure) {
     return(list(
       value = rep(NA_real_, n),
       from = rep(NA_character_, n),
-      inconsistent = rep(FALSE, n)
+      inconsistent = rep(FALSE, n),
+      excluded = rep(FALSE, n)
     ))
   }
   # Where the rest comes from a dedicated total, a class above that total
@@ -893,6 +968,7 @@ stage1_other_screen <- function(prepared, exposure) {
   total <- prepared$exposures$total_screen
   list(
     value = prepared$exposures[[column]],
+    excluded = exposure_excluded(prepared, column),
     inconsistent = startsWith(
       dplyr::coalesce(prepared$exposures$total_source, ""),
       "dedicated"
@@ -911,6 +987,63 @@ stage1_other_screen <- function(prepared, exposure) {
       )
     )
   )
+}
+
+# The covariates of the family tier (DR-0015), as columns of the prepared
+# base table: each kind with the rows that can stand for it, in the order
+# they are tried. The rows about screen use at home, the parent and child
+# relationship and the child's sleep, activity and weight are never
+# adjusted for and are not here.
+bp_family_covariates <- function() {
+  list(
+    `family structure` = "family_structure",
+    `parental mental health` = c(
+      "fam_parent_distress",
+      "fam_parent_dep",
+      "fam_parent_anx",
+      "fam_parentstress"
+    ),
+    `parenting` = c(
+      "fam_parenting_warmth_parent",
+      "fam_parenting_harsh_parent",
+      "fam_parenting_inconsistent_parent"
+    ),
+    `family functioning` = c(
+      "fam_functioning_parent",
+      "fam_functioning_self",
+      "fam_conflict_parent",
+      "fam_conflict_self"
+    ),
+    `siblings` = c("fam_siblings_n", "fam_siblings_any"),
+    `home learning environment` = c(
+      "fam_home_total",
+      "fam_home_cogstim",
+      "fam_readto_freq",
+      "fam_readto_time",
+      "fam_childbooks"
+    ),
+    `physical maturity` = c("hlth_puberty_status", "hlth_maturity_offset")
+  )
+}
+
+# A family covariate as a model can use it, or NULL where the unit does
+# not record it well enough: known for the minimum share of rows, and
+# varying. A category is grouped as the other tiers' covariates are.
+stage1_family_covariate <- function(values, settings) {
+  if (is.null(values)) {
+    return(NULL)
+  }
+  if (!is.numeric(values)) {
+    return(stage1_covariate_groups(values, settings))
+  }
+  known <- !is.na(values)
+  if (
+    mean(known) < settings$covariate_known_min ||
+      dplyr::n_distinct(values[known]) < 2
+  ) {
+    return(NULL)
+  }
+  values
 }
 
 # The covariates of the further tiers, as columns of the prepared base table.
@@ -957,7 +1090,7 @@ stage1_design <- function(
       "ses_area"
     )
   }
-  if (tier >= 3) {
+  if (tier == 3) {
     wanted[["ethnicity or minority measure"]] <- c("ethnicity", "minority")
     wanted[["urbanicity measure"]] <- "urbanicity"
   }
@@ -979,8 +1112,34 @@ stage1_design <- function(
     added <- c(added, found)
   }
   ses_measure <- if (tier >= 2) added[1] else NA_character_
-  ethnicity_measure <- if (tier >= 3) added[2] else NA_character_
+  ethnicity_measure <- if (tier == 3) added[2] else NA_character_
   added <- added[!is.na(added)]
+  grouped <- added
+  family <- character()
+  if (tier == 4) {
+    # The family tier: whatever the unit records, one row of each kind.
+    recorded <- character()
+    kinds <- bp_family_covariates()
+    for (kind in names(kinds)) {
+      for (candidate in kinds[[kind]]) {
+        usable <- stage1_family_covariate(data[[candidate]], settings)
+        if (!is.null(usable)) {
+          data[[candidate]] <- usable
+          recorded <- c(recorded, candidate)
+          break
+        }
+      }
+    }
+    if (length(recorded) == 0 && is.na(not_fitted)) {
+      not_fitted <- "no family covariate recorded in the unit"
+    }
+    family <- recorded
+    added <- c(added, recorded)
+    grouped <- c(
+      grouped,
+      recorded[!vapply(data[recorded], is.numeric, logical(1))]
+    )
+  }
   if (length(added) > 0 && is.na(not_fitted)) {
     known <- stats::complete.cases(data[added])
     counts$n_no_covariate <- sum(!known)
@@ -1049,6 +1208,8 @@ stage1_design <- function(
     terms = terms,
     covariates = covariates,
     added = if (is.na(not_fitted)) added else character(),
+    grouped = if (is.na(not_fitted)) grouped else character(),
+    family = if (is.na(not_fitted)) family else character(),
     weighted = weighted,
     ses_measure = ses_measure,
     ethnicity_measure = ethnicity_measure,
@@ -1064,10 +1225,29 @@ stage1_design <- function(
 #
 # `added` is every term beyond age and sex, and `grouped` those of them
 # that are groups, which are the ones that can separate a binary outcome.
-stage1_tier_extras <- function(data, model, added, grouped, terms, run) {
+stage1_tier_extras <- function(
+  data,
+  model,
+  added,
+  grouped,
+  terms,
+  run,
+  family = character()
+) {
   if (length(added) == 0) {
     return(list())
   }
+  # The family tier builds on tier 2, so what its covariates add is read
+  # against tier 2 on the same rows as well.
+  second <- if (length(family) > 0) {
+    run(stats::as.formula(paste(
+      "y ~",
+      paste(setdiff(terms, family), collapse = " + ")
+    )))
+  }
+  second_fits <- !is.null(second) &&
+    !is.character(second) &&
+    isTRUE(second$converged)
   first <- run(stats::as.formula(paste(
     "y ~",
     paste(setdiff(terms, added), collapse = " + ")
@@ -1085,6 +1265,8 @@ stage1_tier_extras <- function(data, model, added, grouped, terms, run) {
   list(
     tier1_same_rows_estimate = if (refit) first$estimate else NA_real_,
     tier1_same_rows_se = if (refit) first$se else NA_real_,
+    tier2_same_rows_estimate = if (second_fits) second$estimate else NA_real_,
+    tier2_same_rows_se = if (second_fits) second$se else NA_real_,
     covariate_separation = separation
   )
 }

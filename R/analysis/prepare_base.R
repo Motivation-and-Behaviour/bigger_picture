@@ -4,7 +4,9 @@
 #'
 #' - rows aged under the limit are kept; older rows and rows with no age are
 #'   dropped (DR-0012);
-#' - in trials, baseline rows and control-arm rows are kept;
+#' - in trials, baseline rows and control-arm rows are kept, or every arm
+#'   at every wave with `all_arms`, for the sensitivity analysis that
+#'   adjusts for the arm instead;
 #' - `Unknown` becomes NA on every categorical column;
 #' - each row gets its stage 1 unit (dataset by wave by country), the order
 #'   of its wave in time, a school stage and a weight normalised within unit.
@@ -13,13 +15,16 @@
 #' @param info The dataset's row from `analysis_dataset_info()`.
 #' @param carry Names of the columns to carry into the base table.
 #' @param settings From `analysis_settings()`.
+#' @param all_arms Whether to keep the rows of every trial arm after
+#'   baseline.
 #' @return A list: `base` (the kept rows), `keep` (a logical index into
 #'   `rows`) and `dropped` (rows dropped per wave and reason).
 prepare_base <- function(
   rows,
   info,
   carry,
-  settings = default_analysis_settings()
+  settings = default_analysis_settings(),
+  all_arms = FALSE
 ) {
   n <- nrow(rows)
   dataset_id <- as.character(info$dataset_id)
@@ -57,7 +62,9 @@ prepare_base <- function(
       )
     }
     after <- trial & !is_baseline & !tolower(arm) %in% "control"
-    reason[is.na(reason) & after] <- "trial_arm_after_baseline"
+    if (!all_arms) {
+      reason[is.na(reason) & after] <- "trial_arm_after_baseline"
+    }
   }
   keep <- is.na(reason)
 
