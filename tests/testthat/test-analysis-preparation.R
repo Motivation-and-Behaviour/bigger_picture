@@ -961,7 +961,7 @@ test_that("the analysis section builds a target list from a dataset plan", {
     "TRUE",
     fixed = TRUE
   )
-  expect_length(analysis_targets(plan[0, ]), 53)
+  expect_length(analysis_targets(plan[0, ]), 54)
 })
 
 test_that("an excluded row stays excluded when a rule could derive it", {
