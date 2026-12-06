@@ -198,7 +198,10 @@ fit_breakpoint_unit <- function(
   run <- function(terms) {
     tryCatch(
       fixest::feols(
-        stats::as.formula(paste("y ~", paste(c(terms, others), collapse = " + "))),
+        stats::as.formula(paste(
+          "y ~",
+          paste(c(terms, others), collapse = " + ")
+        )),
         data = data,
         weights = ~w,
         vcov = vcov,

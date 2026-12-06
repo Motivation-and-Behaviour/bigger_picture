@@ -179,7 +179,11 @@ pool_curve_strata <- function(
   })
   summaries <- dplyr::bind_rows(lapply(pooled, function(part) part$summaries))
   cell <- paste(summaries$exposure, summaries$outcome)
-  summaries$strata <- as.integer(stats::ave(seq_along(cell), cell, FUN = length))
+  summaries$strata <- as.integer(stats::ave(
+    seq_along(cell),
+    cell,
+    FUN = length
+  ))
   summaries$strata_pooled <- as.integer(stats::ave(
     as.numeric(summaries$status %in% "pooled"),
     cell,
@@ -189,12 +193,14 @@ pool_curve_strata <- function(
   summaries$comparable <- if (is.null(compare)) {
     summaries$strata_pooled >= 2
   } else {
-    as.logical(stats::ave(
-      as.numeric(is_pooled & summaries$stratum %in% compare),
-      cell,
-      FUN = sum
-    ) ==
-      length(compare))
+    as.logical(
+      stats::ave(
+        as.numeric(is_pooled & summaries$stratum %in% compare),
+        cell,
+        FUN = sum
+      ) ==
+        length(compare)
+    )
   }
   list(
     curves = dplyr::bind_rows(lapply(pooled, function(part) part$curves)),

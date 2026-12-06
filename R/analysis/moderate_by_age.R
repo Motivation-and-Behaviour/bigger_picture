@@ -321,7 +321,8 @@ pool_tree_by_stage <- function(
     correlations,
     dplyr::distinct(estimates[c("unit", "parent_unit")])
   )
-  stages <- settings$school_stage_labels %||% sort(unique(estimates$school_stage))
+  stages <- settings$school_stage_labels %||%
+    sort(unique(estimates$school_stage))
   out <- lapply(intersect(stages, estimates$school_stage), function(stage) {
     pooled <- pool_tree(
       estimates[estimates$school_stage %in% stage, ],

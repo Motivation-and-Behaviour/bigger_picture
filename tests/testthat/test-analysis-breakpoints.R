@@ -76,7 +76,10 @@ test_that("a unit's joined lines are fitted at every breakpoint", {
   # Two lines never fit worse than one.
   expect_lt(min(fit$criterion[[1]]), fit$criterion_linear)
   at_two <- which(break_grid == 2)
-  expect_lt(abs(fit$change[[1]][at_two] + 0.15), 3 * sqrt(fit$v_change[[1]][at_two]))
+  expect_lt(
+    abs(fit$change[[1]][at_two] + 0.15),
+    3 * sqrt(fit$v_change[[1]][at_two])
+  )
   # The same as the model fitted by hand at one breakpoint.
   rows$above <- pmax(rows$x - 3, 0)
   by_hand <- fixest::feols(
@@ -266,7 +269,10 @@ test_that("a common breakpoint is found, with its interval and tests", {
   )
   expect_equal(four$status, "insufficient data")
   expect_true(is.na(four$breakpoint_hours))
-  expect_equal(nrow(pool_breakpoints(NULL, break_registry(), grid = break_grid)), 0)
+  expect_equal(
+    nrow(pool_breakpoints(NULL, break_registry(), grid = break_grid)),
+    0
+  )
   expect_error(
     pool_breakpoints(fits, break_registry(), NULL, list(), break_grid),
     "curve_min_datasets"
@@ -275,7 +281,10 @@ test_that("a common breakpoint is found, with its interval and tests", {
   tests <- breakpoint_tests(dplyr::bind_rows(out, line, peak, four))
   expect_equal(nrow(tests), 8)
   slope <- tests[tests$model_name == "breakpoints", ]
-  expect_equal(slope$status, c("pooled", "pooled", "pooled", "insufficient data"))
+  expect_equal(
+    slope$status,
+    c("pooled", "pooled", "pooled", "insufficient data")
+  )
   expect_equal(slope$p_test[1], out$change_p)
   expect_equal(unique(slope$term), "departs from a straight line")
   expect_true(is.na(slope$p_test[4]))
@@ -293,7 +302,10 @@ test_that("no dataset, unit or outcome row decides the breakpoint alone", {
   small <- break_fits(9, kinked, n = 1000)
   late <- function(x) -0.15 * pmax(x - 4, 0)
   large <- dplyr::bind_rows(lapply(1:2, function(i) {
-    fit <- fit_breakpoint_unit(break_rows(50000, late, seed = 900 + i), break_grid)
+    fit <- fit_breakpoint_unit(
+      break_rows(50000, late, seed = 900 + i),
+      break_grid
+    )
     fit$dataset_id <- "d99"
     fit$unit <- paste0("big", i)
     fit$exposure <- "st_watch"

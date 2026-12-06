@@ -392,7 +392,11 @@ resample_breakpoint <- function(criteria, grid, seed, resamples = 2000L) {
     vapply(
       seq_len(resamples),
       function(i) {
-        grid[which.min(colSums(criteria[sample.int(k, k, TRUE), , drop = FALSE]))]
+        grid[which.min(colSums(criteria[
+          sample.int(k, k, TRUE),
+          ,
+          drop = FALSE
+        ]))]
       },
       numeric(1)
     )

@@ -108,7 +108,8 @@ fit_stage1_contrast <- function(
         }
         # The unit must measure both classes on some of the same children.
         if (
-          length(index) == 0 || !any(!is.na(first[index]) & !is.na(second[index]))
+          length(index) == 0 ||
+            !any(!is.na(first[index]) & !is.na(second[index]))
         ) {
           next
         }

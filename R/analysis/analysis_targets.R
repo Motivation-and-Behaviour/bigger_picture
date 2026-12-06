@@ -257,8 +257,7 @@ analysis_targets <- function(harmonise_plan) {
         model_cells$model_name %in% "sens_all_arms",
         c("exposure", "outcome")
       ]))
-    ))
-,
+    )),
     list(
       targets::tar_target_raw(
         "cells_negative",
