@@ -258,6 +258,45 @@ analysis_targets <- function(harmonise_plan) {
         c("exposure", "outcome")
       ]))
     ))
+,
+    list(
+      targets::tar_target_raw(
+        "cells_negative",
+        quote(dplyr::distinct(model_cells[
+          model_cells$model_name %in% "negative_controls",
+          c("exposure", "outcome")
+        ]))
+      ),
+      targets::tar_target_raw(
+        "cells_contrast",
+        quote(dplyr::distinct(model_cells[
+          model_cells$model_name %in% "tier2_content_contrast",
+          c("exposure", "outcome")
+        ]))
+      ),
+      targets::tar_target_raw(
+        "cells_age",
+        quote(dplyr::distinct(model_cells[
+          model_cells$model_name %in% "moderation_age",
+          c("exposure", "outcome")
+        ]))
+      ),
+      # The curves fitted again for a check or within groups of children
+      # share one set of cells: the models' own names are given to the
+      # pooled curves.
+      targets::tar_target_raw(
+        "cells_curve",
+        quote(dplyr::distinct(model_cells[
+          model_cells$model_name %in% bp_curve_group_models(),
+          c("exposure", "outcome")
+        ]))
+      ),
+      # Curves within groups read the school stages as well.
+      targets::tar_target_raw(
+        "settings_strata",
+        quote(settings[c(bp_curve_settings(), "school_stage_labels")])
+      )
+    )
   )
   if (nrow(harmonise_plan) == 0) {
     return(shared)
@@ -571,6 +610,113 @@ analysis_targets <- function(harmonise_plan) {
     # The family tier (DR-0015), a sensitivity analysis: tier 2 and the
     # family covariates each unit records.
     imputed_fits("stage1_family_imputed", quote(cells_family), tiers = 4L),
+    # Negative-control outcomes (Step 14): the main model with an outcome
+    # that precedes any screen use.
+    imputed_fits("stage1_negative_imputed", quote(cells_negative)),
+    # The contrasts between content classes (H2, DR-0021) and the units
+    # split into school-stage bands (moderation by age): fitted in groups
+    # of imputations, as the main fits are, then combined.
+    lapply(
+      list(
+        list(
+          name = "stage1_contrast",
+          fit = quote(fit_contrast_imputations(
+            prepared,
+            bind_imputations(imputed),
+            imputation_review,
+            imputation_groups,
+            cells_contrast,
+            outcome_registry,
+            dataschema,
+            settings_imputed_model
+          )),
+          combine = quote(combine_stage1_imputations(
+            stage1_contrast_fits,
+            imputation_index
+          ))
+        ),
+        list(
+          name = "stage1_age",
+          fit = quote(fit_stage1_stage_split(
+            prepared,
+            bind_imputations(imputed),
+            imputation_review,
+            imputation_groups,
+            cells_age,
+            outcome_registry,
+            dataschema,
+            settings_imputed_model
+          )),
+          combine = quote(combine_stage_split(
+            stage1_age_fits,
+            imputation_index,
+            stage1_imputed,
+            cells_age
+          ))
+        )
+      ),
+      function(model) {
+        list(
+          targets::tar_target_raw(
+            paste0(model$name, "_fits"),
+            model$fit,
+            pattern = quote(map(imputation_groups)),
+            iteration = "list",
+            retrieval = "worker",
+            memory = "transient",
+            garbage_collection = TRUE,
+            resources = model_level
+          ),
+          targets::tar_target_raw(
+            model$name,
+            model$combine,
+            memory = "transient",
+            garbage_collection = TRUE,
+            resources = model_level
+          )
+        )
+      }
+    ),
+    # The check on band effects: curves where screen use was recorded as a
+    # continuous measure only.
+    targets::tar_target_raw(
+      "curves_continuous",
+      quote(fit_stage1_curves(
+        vary_prepared(
+          prepared,
+          "continuous_exposure_only",
+          exposure_registry,
+          outcome_registry,
+          exceptions,
+          settings_variant
+        ),
+        cells_curve,
+        outcome_registry,
+        dataschema,
+        settings_curve
+      )),
+      memory = "transient",
+      garbage_collection = TRUE,
+      resources = model_level
+    ),
+    # Curves within groups of a unit's children, for the threshold
+    # duration by sex, socioeconomic position and school stage (RQ5).
+    lapply(c("sex", "ses", "school_stage"), function(by) {
+      targets::tar_target_raw(
+        paste0("curves_by_", by),
+        bquote(fit_stage1_curves_by(
+          prepared,
+          cells_curve,
+          outcome_registry,
+          dataschema,
+          settings_strata,
+          by = .(by)
+        )),
+        memory = "transient",
+        garbage_collection = TRUE,
+        resources = model_level
+      )
+    }),
     imputed_fits("stage1_sex_imputed", quote(sex_cells), moderator = "sex"),
     imputed_fits("stage1_ses_imputed", quote(ses_cells), moderator = "ses"),
     targets::tar_target_raw(
@@ -947,6 +1093,36 @@ analysis_targets <- function(harmonise_plan) {
     targets::tar_target_raw(
       "curves_development",
       quote(pool_curve_cells(curves_all, settings_curve, outcome_registry))
+    ),
+    tarchetypes::tar_combine_raw(
+      "curves_continuous_all",
+      per_dataset[["curves_continuous"]],
+      command = quote(dplyr::bind_rows(!!!.x))
+    ),
+    targets::tar_target_raw(
+      "curves_continuous_only",
+      quote(pool_curve_cells(
+        curves_continuous_all,
+        settings_curve,
+        outcome_registry
+      ))
+    ),
+    # The main curves pooled within each way of measuring screen use.
+    targets::tar_target_raw(
+      "curves_by_measure_type",
+      quote(pool_curve_strata(
+        label_curve_units(
+          dplyr::semi_join(
+            curves_all,
+            cells_curve,
+            by = c("exposure", "outcome")
+          ),
+          described_units,
+          "measure_type"
+        ),
+        settings_curve,
+        outcome_registry
+      ))
     ),
     # The simulation runs its replicates in processes of its own.
     targets::tar_target_raw(
@@ -1353,6 +1529,7 @@ analysis_targets <- function(harmonise_plan) {
             model_name = "sens_total_class_average"
           ),
           longitudinal_development$tree,
+          support_location,
           label_moderation(
             tree_sex_imputed,
             model_cells,
@@ -1374,7 +1551,9 @@ analysis_targets <- function(harmonise_plan) {
             model_cells,
             bp_stage1_models()
           ),
-          longitudinal_development$cells
+          longitudinal_development$cells,
+          dplyr::mutate(stage2_negative, model_name = "negative_controls"),
+          support_rare_binary
         ),
         model_spec,
         hypotheses,
@@ -1387,7 +1566,9 @@ analysis_targets <- function(harmonise_plan) {
               dplyr::bind_rows(moderation_development, moderation_family),
               trend_development
             ),
-            lag_tests(longitudinal_by_lag)
+            lag_tests(longitudinal_by_lag),
+            contrast_tests,
+            age_tests(age_trends)
           ),
           model_cells
         ),
@@ -1652,5 +1833,130 @@ analysis_targets <- function(harmonise_plan) {
     ))
   )
 
-  list(shared, per_dataset, per_trial, combined, variant_combined, reports)
+  # The threshold duration by a moderator: each group's curves from every
+  # dataset, pooled within the group and named for their models.
+  by_group <- list(
+    sex = c("thresholds_by_sex", "thresholds_by_sex_other"),
+    ses = c("thresholds_by_ses", "thresholds_by_ses_other"),
+    school_stage = "thresholds_by_age"
+  )
+  # The groups whose curves are read side by side: both sexes, and the
+  # lowest and highest socioeconomic groups (DR-0021); any two stages.
+  compared <- list(sex = c("girls", "boys"), ses = c("lowest", "highest"))
+  group_curves <- lapply(names(by_group), function(by) {
+    fits <- paste0("curves_by_", by)
+    list(
+      tarchetypes::tar_combine_raw(
+        paste0(fits, "_all"),
+        per_dataset[[fits]],
+        command = quote(dplyr::bind_rows(!!!.x))
+      ),
+      targets::tar_target_raw(
+        by_group[[by]][1],
+        bquote(label_curve_models(
+          pool_curve_strata(
+            .(as.name(paste0(fits, "_all"))),
+            settings_curve,
+            outcome_registry,
+            compare = .(compared[[by]])
+          ),
+          model_cells,
+          .(by_group[[by]])
+        ))
+      )
+    )
+  })
+  further <- list(
+    tarchetypes::tar_combine_raw(
+      "stage1_negative_imputed_all",
+      per_dataset[["stage1_negative_imputed"]],
+      command = quote(dplyr::bind_rows(!!!.x))
+    ),
+    # Each negative-control row is pooled on its own, as an outcome row is.
+    targets::tar_target_raw(
+      "stage2_negative",
+      quote(pool_stage2_cells(
+        stage1_negative_imputed_all,
+        cells_negative,
+        settings_model
+      ))
+    ),
+    tarchetypes::tar_combine_raw(
+      "stage1_contrast_all",
+      per_dataset[["stage1_contrast"]],
+      command = quote(dplyr::bind_rows(!!!.x))
+    ),
+    # Each pair of classes pooled up the tree, reported with its interval,
+    # and the one test of H2 for each family.
+    targets::tar_target_raw(
+      "contrast_pairs",
+      quote(pool_class_contrasts(
+        stage1_contrast_all,
+        outcome_registry,
+        slope_correlations_all,
+        settings_tree
+      ))
+    ),
+    targets::tar_target_raw(
+      "contrast_tests",
+      quote(test_class_contrasts(
+        stage1_contrast_all,
+        outcome_registry,
+        slope_correlations_all,
+        settings_tree,
+        classes = unique(cells_contrast$exposure),
+        reference = bp_contrast_reference()
+      ))
+    ),
+    tarchetypes::tar_combine_raw(
+      "stage1_age_all",
+      per_dataset[["stage1_age"]],
+      command = quote(dplyr::bind_rows(!!!.x))
+    ),
+    # The trend of the association over age, within and between datasets,
+    # and the association in each school stage.
+    targets::tar_target_raw(
+      "age_trends",
+      quote(moderate_by_age(
+        stage1_age_all,
+        outcome_registry,
+        slope_correlations_all,
+        settings_tree
+      ))
+    ),
+    targets::tar_target_raw(
+      "tree_by_stage",
+      quote(pool_tree_by_stage(
+        stage1_age_all,
+        outcome_registry,
+        slope_correlations_all,
+        c(settings_tree, settings_strata["school_stage_labels"])
+      ))
+    ),
+    # Models settled by counting: too few datasets hold what they compare.
+    targets::tar_target_raw(
+      "support_location",
+      quote(location_support(
+        cell_counts_all,
+        model_cells,
+        outcome_registry,
+        settings_model
+      ))
+    ),
+    targets::tar_target_raw(
+      "support_rare_binary",
+      quote(rare_binary_support(cell_counts_all, model_cells, settings_model))
+    )
+  )
+
+  list(
+    shared,
+    per_dataset,
+    per_trial,
+    combined,
+    variant_combined,
+    group_curves,
+    further,
+    reports
+  )
 }

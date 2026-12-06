@@ -120,7 +120,8 @@ Rows on the path from screen use to the outcome are left alone because the prere
   A unit is fitted where it reaches tier 2 and records at least one kind.
   These covariates are not imputed, so that the imputations behind the primary models are not changed by a sensitivity analysis: a row without one the unit uses is left out and counted.
   Each estimate lists what it adjusted for, and gives the tier 1 and the tier 2 slope on its own rows.
-- Not yet built: the models of the negative-control outcomes.
+- The models of the negative-control outcomes (built 5 December 2026): the main model at the first tier with a negative-control row as the outcome, for overall screen use and each content class, each row pooled on its own where three or more datasets support it.
+  The rows belong to no outcome family, so they are reported with their own p-values and are not counted in the tiered procedure.
 
 ---
 

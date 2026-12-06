@@ -342,7 +342,17 @@ bp_build_sections <- function() {
       "imputed_arms",
       "imputation_review_arms",
       "stage1_arms_fits",
-      "stage1_arms"
+      "stage1_arms",
+      "stage1_negative_imputed_fits",
+      "stage1_negative_imputed",
+      "stage1_contrast_fits",
+      "stage1_contrast",
+      "stage1_age_fits",
+      "stage1_age",
+      "curves_continuous",
+      "curves_by_sex",
+      "curves_by_ses",
+      "curves_by_school_stage"
     )
   )
 }
@@ -705,6 +715,25 @@ bp_imputations <- function(settings) {
 # The models whose cells the cross-sectional stage 1 fits
 bp_stage1_models <- function() {
   c("tier1_total", "tier2_content", "other_exposures", "report_rows")
+}
+
+# The content class the others are compared with in H2's test (DR-0021).
+bp_contrast_reference <- function() {
+  "st_watch"
+}
+
+# The models whose curves are fitted again, for a check or within groups
+# of a unit's children; their cells are fitted together.
+bp_curve_group_models <- function() {
+  c(
+    "curves_continuous_only",
+    "curves_by_measure_type",
+    "thresholds_by_sex",
+    "thresholds_by_sex_other",
+    "thresholds_by_ses",
+    "thresholds_by_ses_other",
+    "thresholds_by_age"
+  )
 }
 
 # The settings imputation reads.

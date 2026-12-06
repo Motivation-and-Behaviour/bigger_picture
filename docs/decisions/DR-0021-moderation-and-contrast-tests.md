@@ -1,7 +1,7 @@
 # DR-0021: How the registered moderation and contrast hypotheses are tested
 
 **Status:** Accepted  
-**Date:** 2026-11-24 (amended 2026-11-27)  
+**Date:** 2026-11-24 (amended 2026-11-27 and 2026-12-05)  
 **Decision makers:** Taren  
 **Related issues:** NA
 
@@ -103,6 +103,30 @@ What that fixed beyond the decision above:
 - Each of the two groups compared needs the minimum number of rows, and the minimum number of rows where the exposure varies (DR-0022).
 - The slopes of the two groups compared are kept beside the difference, as estimates without intervals.
 - A missing exposure is imputed with the moderator in its model (DR-0019).
+
+The contrast between content classes is fitted by `fit_stage1_contrast()` and tested by `test_class_contrasts()` (added 5 December 2026).
+What that fixed beyond the decision above:
+
+- The model holds the first class and the sum of the two classes, so that the coefficient on the first class is exactly the difference between the two slopes, with its standard error from that one model.
+- "Each of the two slopes would be fitted on its own" is applied by checking the model with each class in the first place, so the minimum number of rows where an exposure varies (DR-0022) holds for both classes.
+- A unit in which one class is a linear function of the other gives no difference, and says so.
+- A class missing from a row is imputed within the model, each class given the other, the outcome and the covariates, as the rest of screen use is in the adjusted models (DR-0019; lead's ruling of 5 December 2026).
+- A difference is the earlier class's slope less the later one's, in the order watching, gaming, social media, educational.
+- The family test is built on the family's own model: one mean for each pair and specific outcome, each with its group's working covariance, and a joint test that each pair's plain average over its specific outcomes is zero, with the jackknife form of the robust variance clustered on dataset.
+  It therefore tests the pooled differences that are reported, and a pair enters only through specific outcomes that pooled.
+  In simulation under no difference it rejected in 2 to 5% of runs, and with six or fewer datasets it almost always has too few studies to say.
+- The correlation between two outcome rows' differences in a unit is taken as that of the first class's slopes.
+- The pooled pairs are kept in a table of their own and carry no q-values; only the family test enters the tiered procedure.
+
+The location contrast is not built (5 December 2026): two datasets ask about a content class both at school and anywhere on weekdays, so H4 is reported as insufficient evidence, as decided above.
+`location_support()` counts the datasets and stops the pipeline when a family reaches three, so the contrast cannot be passed over once the data support it.
+
+Moderation by age, which the preregistration registers as exploratory, is not one of the four hypotheses above and is recorded here because it is built the same way (5 December 2026).
+Each unit is split into the NSW school-stage bands its children are in and fitted again (`fit_stage1_stage_split()`), the outcome keeping the whole unit's SD.
+The bands' slopes are regressed on the bands' median age, split in three: within a unit, between a dataset's units, and between datasets (`moderate_by_age()`).
+The trend within units and the trend between datasets are each tested, at Tier 5.
+The trend between a dataset's units is in the model and is described, not tested: in a panel it is the same children at later waves, where age moves with the collection year, attrition and changes of instrument, as the within-series trend over years does (lead's ruling of 5 December 2026 that the trend be tested within and between datasets; the split of the within part followed an independent review).
+The slopes pooled within each school stage are reported as estimates (`pool_tree_by_stage()`).
 
 ---
 
