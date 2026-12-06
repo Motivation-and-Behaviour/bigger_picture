@@ -349,6 +349,7 @@ bp_build_sections <- function() {
       "stage1_contrast",
       "stage1_age_fits",
       "stage1_age",
+      "breakpoint_fits",
       "curves_continuous",
       "curves_by_sex",
       "curves_by_ses",
@@ -715,6 +716,14 @@ bp_imputations <- function(settings) {
 # The models whose cells the cross-sectional stage 1 fits
 bp_stage1_models <- function() {
   c("tier1_total", "tier2_content", "other_exposures", "report_rows")
+}
+
+# The breakpoints the piecewise model tries, in hours a day: every half
+# hour from the curve's first knot to four and a half hours. Many items
+# stop at five hours, and a unit needs rows above the last breakpoint
+# (DR-0016).
+bp_breakpoint_grid <- function() {
+  seq(1, 4.5, by = 0.5)
 }
 
 # The content class the others are compared with in H2's test (DR-0021).

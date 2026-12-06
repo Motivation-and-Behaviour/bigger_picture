@@ -50,7 +50,10 @@ test_that("a unit is split into the school stages its children are in", {
       ))
     ),
     exposures = tibble::tibble(st_watch = stats::runif(n)),
-    outcomes = tibble::tibble(score = score, liking = as.numeric(cut(score, 5))),
+    outcomes = tibble::tibble(
+      score = score,
+      liking = as.numeric(cut(score, 5))
+    ),
     outcomes_z = tibble::tibble(score = score)
   )
   prepared$base$school_stage[1] <- NA
@@ -86,7 +89,13 @@ test_that("a unit is split into the school stages its children are in", {
     one[[table]] <- one[[table]][prepared$base$unit == "d|b|x", ]
   }
   expect_false(
-    split_units_by_stage(one, cells, age_registry(), age_schema, settings)$changed
+    split_units_by_stage(
+      one,
+      cells,
+      age_registry(),
+      age_schema,
+      settings
+    )$changed
   )
   expect_null(split_units_by_stage(NULL, cells, age_registry(), age_schema))
 
@@ -257,5 +266,8 @@ test_that("each school stage is pooled on its own", {
   )
   expect_equal(family$estimate[1], alone$estimate[alone$level == "L0"])
   slopes$school_stage <- NA_character_
-  expect_equal(nrow(pool_tree_by_stage(slopes, age_registry(), NULL, settings)), 0)
+  expect_equal(
+    nrow(pool_tree_by_stage(slopes, age_registry(), NULL, settings)),
+    0
+  )
 })

@@ -258,7 +258,13 @@ test_that("the classes are tested against a reference once per family", {
   set.seed(5)
   same$estimate <- stats::rnorm(nrow(same), 0, same$se)
   expect_gt(
-    test_class_contrasts(same, contrast_registry(), NULL, settings, classes)$p_test,
+    test_class_contrasts(
+      same,
+      contrast_registry(),
+      NULL,
+      settings,
+      classes
+    )$p_test,
     0.05
   )
 
@@ -268,7 +274,13 @@ test_that("the classes are tested against a reference once per family", {
     fits$exposure_second != "st_socmedia" | fits$dataset_id %in% c("d1", "d2"),
   ]
   expect_equal(
-    test_class_contrasts(few, contrast_registry(), NULL, settings, classes)$term,
+    test_class_contrasts(
+      few,
+      contrast_registry(),
+      NULL,
+      settings,
+      classes
+    )$term,
     "no difference from st_game"
   )
   later <- fits[fits$exposure_first != "st_watch", ]
@@ -291,7 +303,13 @@ test_that("the classes are tested against a reference once per family", {
   expect_equal(none$status, "insufficient data")
   expect_true(is.na(none$p_test))
   expect_equal(
-    nrow(test_class_contrasts(NULL, contrast_registry(), NULL, settings, classes)),
+    nrow(test_class_contrasts(
+      NULL,
+      contrast_registry(),
+      NULL,
+      settings,
+      classes
+    )),
     0
   )
   # The reference is the class asked for, wherever it sits in the pairs.

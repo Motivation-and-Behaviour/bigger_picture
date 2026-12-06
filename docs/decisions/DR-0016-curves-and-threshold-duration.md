@@ -1,7 +1,7 @@
 # DR-0016: Curves are pooled from splines with fixed knots, and the threshold duration is read from the pooled curve in two ways
 
 **Status:** Accepted  
-**Date:** 2026-11-13 (amended 2026-11-17, 2026-11-19 and 2026-11-20)  
+**Date:** 2026-11-13 (amended 2026-11-17, 2026-11-19, 2026-11-20 and 2026-12-06)  
 **Decision makers:** Taren  
 **Related issues:** NA
 
@@ -60,6 +60,28 @@ Each is reported with its direction (a better or a worse outcome), with whether 
 - Curves with a sharp local feature, a bend or a dip, are described cautiously near that feature, where the interval covers the truth less often than it claims.
 
 **The breakpoint** of the piecewise model is built after the freeze, as the plan allows.
+
+**The breakpoint as built** (added 6 December 2026).
+Each unit that can carry a curve, and has at least 30 rows above four and a half hours, fits two joined straight lines at each half hour from one hour to four and a half.
+One common breakpoint is found for each exposure within a family and within a specific outcome (lead's ruling of 5 December 2026): the hour at which the joined lines fit best across datasets, every unit keeping slopes of its own.
+A unit counts once however many outcome rows it gives, and no dataset counts for more rows than the group's median dataset: without that, in an independent review, one very large dataset or one score entered many times decided the breakpoint alone.
+A family of one specific outcome is that specific outcome and has no row of its own, and only specific outcomes that three or more datasets measure inform a family.
+
+- **Its interval** is from resampling datasets, and is given only from eight or more.
+  In simulation it covered a true kink 97 to 100% of the time and was one to two hours wide; where there was no kink it was about three and a half hours wide.
+- **The slopes** below and above the breakpoint, and the change between them, are pooled as the linear slopes are and read at the breakpoint found.
+  Their intervals take the breakpoint as known: in simulation they covered the truth 89 to 98% of the time, least often for the slope below where the breakpoint found was not the true one.
+- **The test** is that the association departs from a straight line: the largest of the pooled change's statistics over the grid, with a Davies-type bound for the breakpoint having been searched for.
+  In simulation it rejected a flat or straight association in 1 to 3% of runs.
+  It rejected a smooth bend with no kink as often as a kink (about 85% of runs), so a rejection is not evidence of a breakpoint.
+- **A kink is told from a smooth bend** by how each fits: a quadratic has as many terms as two joined lines, and the two are compared on the same profile.
+  A breakpoint is reported as a location only where the test rejects, the joined lines fit better than the bend, and the breakpoint is not at an end of the grid.
+  With no kink the best-fitting breakpoint was at an end of the grid in over four runs in ten.
+- **The two-lines test** gives a p-value only where the pooled slope is positive below the breakpoint and negative above it, the change from beneficial to harmful that the plan keeps it for, and is the larger of the two slopes' p-values (lead's ruling of 5 December 2026 that it is not run for every curve).
+  In simulation it found a true rise then fall in 83% of runs, and reported one where there was none in at most 3%.
+- The derived total is pooled across its sources here, as its curves are: a dedicated item and a sum of activities are read on one scale of hours.
+  The plan asked for thresholds on the total to be read within one source and coverage class; that would leave too few datasets in a group, so it is reported as a limitation (lead's ruling of 6 December 2026).
+- Breakpoints are fitted on recorded values of screen use, as curves are, so there is nothing to combine over imputations.
 
 ---
 
@@ -134,6 +156,7 @@ So the curve can carry the result, and the threshold duration is a conservative 
 ## Implementation
 
 - `fit_stage1_curves()`, `curve_basis()` and `pool_curve()` in `R/analysis/`.
+- `fit_stage1_breakpoints()`, `pool_breakpoints()`, `breakpoint_profile()`, `davies_bound()` and `resample_breakpoint()` for the piecewise model; `tests/testthat/test-analysis-breakpoints.R`.
 - `simulate_curve_recovery()` and `summarise_curve_recovery()` run the simulation; `curve_truths()` lists the built-in curves.
 - `tests/testthat/test-analysis-curves.R` holds the known answers.
 - The threshold duration by sex, socioeconomic position and school stage (built 5 December 2026): each unit's curve is fitted again within each group of its children, every rule above applying to a group on its own rows, and each group's curves are pooled on their own (`fit_stage1_curves_by()`, `pool_curve_strata()`).

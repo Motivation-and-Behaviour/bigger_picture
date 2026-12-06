@@ -34,7 +34,12 @@ group_prepared <- function(n = 6000, seed = 1) {
       # Recorded in the first unit only.
       ses_household = ifelse(
         unit == "d|a|x",
-        sample(c("Low", "Medium", "High", NA), n, TRUE, c(0.32, 0.32, 0.32, 0.04)),
+        sample(
+          c("Low", "Medium", "High", NA),
+          n,
+          TRUE,
+          c(0.32, 0.32, 0.32, 0.04)
+        ),
         NA
       ),
       survey_weight_norm = NA_real_
@@ -335,12 +340,20 @@ test_that("the comparison of school with any location is counted", {
   # Once a family has the minimum the contrast must be built: the count
   # stops and does not pass for an unestimated row.
   expect_error(
-    location_support(cell_counts, model_cells, registry, list(min_datasets = 3L)),
+    location_support(
+      cell_counts,
+      model_cells,
+      registry,
+      list(min_datasets = 3L)
+    ),
     "must be built"
   )
   expect_equal(unique(out$level), "L0")
   expect_equal(unique(out$moderator), "location")
-  expect_equal(nrow(location_support(cell_counts, model_cells[0, ], registry)), 0)
+  expect_equal(
+    nrow(location_support(cell_counts, model_cells[0, ], registry)),
+    0
+  )
 })
 
 test_that("rare binary rows are found from the counts", {
@@ -391,10 +404,14 @@ test_that("rare binary rows are found from the counts", {
     "must be built"
   )
   expect_equal(
-    nrow(rare_binary_support(cell_counts[5:6, ], model_cells, list(
-      min_unit_rows = 30L,
-      min_datasets = 3L
-    ))),
+    nrow(rare_binary_support(
+      cell_counts[5:6, ],
+      model_cells,
+      list(
+        min_unit_rows = 30L,
+        min_datasets = 3L
+      )
+    )),
     0
   )
 })

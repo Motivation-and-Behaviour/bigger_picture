@@ -257,8 +257,7 @@ analysis_targets <- function(harmonise_plan) {
         model_cells$model_name %in% "sens_all_arms",
         c("exposure", "outcome")
       ]))
-    ))
-,
+    )),
     list(
       targets::tar_target_raw(
         "cells_negative",
@@ -278,6 +277,13 @@ analysis_targets <- function(harmonise_plan) {
         "cells_age",
         quote(dplyr::distinct(model_cells[
           model_cells$model_name %in% "moderation_age",
+          c("exposure", "outcome")
+        ]))
+      ),
+      targets::tar_target_raw(
+        "cells_breakpoint",
+        quote(dplyr::distinct(model_cells[
+          model_cells$model_name %in% c("breakpoints", "sign_change"),
           c("exposure", "outcome")
         ]))
       ),
@@ -676,6 +682,22 @@ analysis_targets <- function(harmonise_plan) {
           )
         )
       }
+    ),
+    # The piecewise model (H3): two joined lines in each unit, at each
+    # breakpoint of a grid.
+    targets::tar_target_raw(
+      "breakpoint_fits",
+      quote(fit_stage1_breakpoints(
+        prepared,
+        cells_breakpoint,
+        outcome_registry,
+        dataschema,
+        settings_curve,
+        grid = bp_breakpoint_grid()
+      )),
+      memory = "transient",
+      garbage_collection = TRUE,
+      resources = model_level
     ),
     # The check on band effects: curves where screen use was recorded as a
     # continuous measure only.
@@ -1568,7 +1590,8 @@ analysis_targets <- function(harmonise_plan) {
             ),
             lag_tests(longitudinal_by_lag),
             contrast_tests,
-            age_tests(age_trends)
+            age_tests(age_trends),
+            breakpoint_tests(breakpoints_pooled)
           ),
           model_cells
         ),
@@ -1931,6 +1954,24 @@ analysis_targets <- function(harmonise_plan) {
         outcome_registry,
         slope_correlations_all,
         c(settings_tree, settings_strata["school_stage_labels"])
+      ))
+    ),
+    tarchetypes::tar_combine_raw(
+      "breakpoint_fits_all",
+      per_dataset[["breakpoint_fits"]],
+      command = quote(dplyr::bind_rows(!!!.x))
+    ),
+    # One common breakpoint for each exposure and family or specific
+    # outcome, with the tests that the slope changes and changes sign.
+    targets::tar_target_raw(
+      "breakpoints_pooled",
+      quote(pool_breakpoints(
+        breakpoint_fits_all,
+        outcome_registry,
+        slope_correlations_all,
+        c(settings_tree, settings_curve["curve_min_datasets"]),
+        grid = bp_breakpoint_grid(),
+        seed = settings_simulation$seed
       ))
     ),
     # Models settled by counting: too few datasets hold what they compare.
