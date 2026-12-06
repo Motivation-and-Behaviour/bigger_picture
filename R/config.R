@@ -358,6 +358,43 @@ bp_build_sections <- function() {
   )
 }
 
+# The pattern of a build section's target names: its prefixes, each
+# followed by a dataset's key. `keys` keeps the section to some datasets.
+bp_section_pattern <- function(prefixes, keys = NULL) {
+  datasets <- if (is.null(keys)) "BPIPD_[0-9]+" else paste(keys, collapse = "|")
+  paste0("^(", paste(prefixes, collapse = "|"), ")_(", datasets, ")$")
+}
+
+# The pattern of the names a build section leaves out: the targets of the
+# datasets in `skip`. With none to skip it matches no dataset.
+bp_section_skip_pattern <- function(skip = NULL) {
+  paste0("_(", paste(c(skip, "none"), collapse = "|"), ")$")
+}
+
+# Whether a build section has anything to build: whether any outdated
+# target is one of its own. A target is outdated whenever something it
+# depends on is, so a section with none of its targets outdated has
+# nothing to do, and `make.R` does not start it.
+bp_section_outdated <- function(outdated, prefixes, keys = NULL, skip = NULL) {
+  any(
+    grepl(bp_section_pattern(prefixes, keys), outdated) &
+      !grepl(bp_section_skip_pattern(skip), outdated)
+  )
+}
+
+# The analysis targets that belong to no dataset and are defined before
+# any: the settings, the registries, the model list and each model's
+# cells. They are small, and `make.R` builds them before it asks what is
+# outdated: after a change to the model list or the settings every fit
+# looks outdated until they are rebuilt and found to be as they were.
+bp_shared_targets <- function() {
+  shared <- analysis_targets(data.frame(
+    dataset_key = character(),
+    dataset_id = character()
+  ))
+  vapply(shared, function(target) target$settings$name, character(1))
+}
+
 # The model workers `make.R` uses for the models section. A worker holds a
 # dataset's prepared tables, a changed copy where it fits a sensitivity
 # analysis, and all of the dataset's imputations, and keeps what it has

@@ -201,6 +201,55 @@ test_that("the build sections match the pools the targets run in", {
   expect_true(all(unlist(sections) %in% prefix))
 })
 
+test_that("a build section starts only when one of its targets is outdated", {
+  sections <- list(
+    datasets = c("prepared", "dataset_summary"),
+    models = c("stage1", "stage1_imputed_fits")
+  )
+  outdated <- c(
+    "stage1_BPIPD_12",
+    "stage1_imputed_fits_BPIPD_107",
+    "results_development"
+  )
+  expect_false(bp_section_outdated(outdated, sections$datasets))
+  expect_true(bp_section_outdated(outdated, sections$models))
+  # Kept to some datasets, or with some left out.
+  heavy <- "BPIPD_107"
+  expect_true(bp_section_outdated(outdated, sections$models, keys = heavy))
+  expect_true(bp_section_outdated(outdated, sections$models, skip = heavy))
+  expect_false(bp_section_outdated(
+    outdated[2:3],
+    sections$models,
+    skip = heavy
+  ))
+  expect_false(bp_section_outdated(
+    outdated[c(1, 3)],
+    sections$models,
+    keys = heavy
+  ))
+  # A prefix is the whole of the name before the dataset's key: a target
+  # whose name only starts or ends like a section's is not the section's.
+  expect_false(bp_section_outdated("stage1_adjusted_BPIPD_12", "stage1"))
+  expect_false(bp_section_outdated("tree_stage1_BPIPD_12", "stage1"))
+  expect_false(bp_section_outdated("stage1_all", "stage1"))
+  expect_false(bp_section_outdated(character(), sections$models))
+  # The patterns are the ones the sections are built with.
+  expect_equal(
+    bp_section_pattern(c("a", "b"), c("BPIPD_1", "BPIPD_2")),
+    "^(a|b)_(BPIPD_1|BPIPD_2)$"
+  )
+  expect_equal(bp_section_skip_pattern(), "_(none)$")
+
+  # The shared targets are the analysis targets defined before any
+  # dataset: the model list and its cells among them, and no dataset's.
+  shared <- bp_shared_targets()
+  expect_true(all(
+    c("settings", "model_spec", "model_cells", "fit_cells") %in% shared
+  ))
+  expect_false(any(grepl("BPIPD_[0-9]+$", shared)))
+  expect_equal(anyDuplicated(shared), 0L)
+})
+
 test_that("the model pool is four unless a build asks for more", {
   # The pool never takes more than all but two of the machine's cores, so
   # on a small machine (such as a CI runner) the default is below four.
