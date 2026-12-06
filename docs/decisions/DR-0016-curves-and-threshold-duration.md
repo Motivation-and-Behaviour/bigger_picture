@@ -136,6 +136,12 @@ So the curve can carry the result, and the threshold duration is a conservative 
 - `fit_stage1_curves()`, `curve_basis()` and `pool_curve()` in `R/analysis/`.
 - `simulate_curve_recovery()` and `summarise_curve_recovery()` run the simulation; `curve_truths()` lists the built-in curves.
 - `tests/testthat/test-analysis-curves.R` holds the known answers.
+- The threshold duration by sex, socioeconomic position and school stage (built 5 December 2026): each unit's curve is fitted again within each group of its children, every rule above applying to a group on its own rows, and each group's curves are pooled on their own (`fit_stage1_curves_by()`, `pool_curve_strata()`).
+  An outcome keeps the SD of the whole unit, so the groups' curves are on one scale.
+  The socioeconomic groups are the lowest, middle and highest categories of the unit's own measure as recorded, in units that record it for at least nine rows in ten: curves are fitted on recorded values, so the groups are not imputed.
+  The groups' curves and thresholds are reported side by side, only where every compared group has a pooled curve, and are not tested against one another, so they add no test to the tiered procedure (lead's ruling of 5 December 2026).
+- Curves by how screen use was measured are the main curves pooled within each response format, a unit taking its commonest one; the check on band effects fits the curves where screen use was recorded as a continuous measure only (both built 5 December 2026).
+- Curves are fitted on recorded values of screen use and never on imputed ones, so the sensitivity analysis on observed exposure only (`sens_curve_observed_exposure`) is the main curves.
 - The sensitivity analysis of top-band scoring is a model of the linear slopes (`sens_top_band`, built 2 December 2026).
   In harmonisation an open top band takes the lower bound its label states; here it takes that bound plus half the width of the band below, which is the top value plus its distance from the next value down (`vary_top_band()`).
   The harmonised rows do not mark top bands, so they are found from the data among the rows recorded in bands: a row's highest value in a unit, where the row takes at most 12 values there and at least 5 children hold the highest, or shares its top two values with a row that does.

@@ -300,6 +300,7 @@ test_that("imputations are fitted in groups and none may go missing", {
     n_no_other = NA,
     n_other_inconsistent = NA,
     n_exposure_imputed = 0,
+    n_exposure_excluded = 0,
     tier1_same_rows_estimate = NA_real_,
     tier1_same_rows_se = NA_real_
   )
