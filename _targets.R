@@ -288,5 +288,6 @@ list(
   .analysis_section_targets,
   .reference_targets,
   report_section_targets(dplyr::filter(.dataset_map_plan, has_harmonisation)),
+  report_result_targets(dplyr::filter(.dataset_map_plan, has_harmonisation)),
   private_report_targets()
 )
