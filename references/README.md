@@ -38,6 +38,10 @@ The pipeline, the tests and CI never call Airtable.
 
 Tables should carry citation keys rather than formatted citations: a `knitr::kable()` cell holding `[@key1; @key2]` is formatted by pandoc when a Quarto document lists `datasets.bib` in its `bibliography`, in whatever citation style the document uses.
 
+A document that also cites works that are not datasets keeps those in its own `.bib` file.
+`combine_bib_files()` (`R/references/combine_bib_files.R`) writes that file and `datasets.bib` into one, as a `format = "file"` target that takes `dataset_bib_file`, so the document's `bibliography` is a single path next to the document.
+A reference in both files is written once; the same key with two different entries is an error.
+
 `bp_citation_required_statuses()` (`R/config.R`) names the spec statuses whose datasets must have a citation; it is empty until the backfill is done, and then the tests fail for any such dataset without one.
 
 ## What belongs here
