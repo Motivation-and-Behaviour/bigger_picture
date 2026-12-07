@@ -432,3 +432,78 @@ test_that("the committed references files are valid", {
     )
   )
 })
+
+test_that("combine_bib_files() writes each reference once", {
+  dir <- withr::local_tempdir()
+  datasets <- file.path(dir, "datasets.bib")
+  other <- file.path(dir, "other.bib")
+  out <- file.path(dir, "nested", "combined.bib")
+
+  write_example_bib(datasets, c("example2020cohort", "doe2019"))
+  writeLines(
+    c(
+      "% Exported by Better BibTeX",
+      "@string{ije = \"Int J Epidemiol\"}",
+      "",
+      "@article{doe2019,",
+      "    title = {Example},",
+      "}",
+      "",
+      "@book{smith2021,",
+      "  title = {A book},",
+      "}"
+    ),
+    other
+  )
+
+  expect_identical(combine_bib_files(c(datasets, other), out), out)
+  expect_identical(
+    read_bib_keys(out),
+    c("example2020cohort", "doe2019", "smith2021")
+  )
+  combined <- readLines(out)
+  expect_match(
+    combined[1],
+    "datasets.bib and other.bib; do not edit",
+    fixed = TRUE
+  )
+  expect_true("@string{ije = \"Int J Epidemiol\"}" %in% combined)
+  expect_false(any(grepl("Exported by", combined)))
+
+  # Unchanged sources give an unchanged file, so nothing downstream rebuilds.
+  expect_identical(
+    readLines(combine_bib_files(c(datasets, other), out)),
+    combined
+  )
+})
+
+test_that("combine_bib_files() handles empty files and rejects bad input", {
+  dir <- withr::local_tempdir()
+  empty <- file.path(dir, "datasets.bib")
+  other <- file.path(dir, "other.bib")
+  out <- file.path(dir, "combined.bib")
+  file.create(empty)
+  write_example_bib(other, "smith2021")
+
+  expect_identical(
+    read_bib_keys(combine_bib_files(c(empty, other), out)),
+    "smith2021"
+  )
+  expect_identical(
+    read_bib_keys(combine_bib_files(c(empty, empty), out)),
+    character()
+  )
+
+  clash <- file.path(dir, "clash.bib")
+  writeLines(c("@article{smith2021,", "  title = {Another work},", "}"), clash)
+  expect_error(
+    combine_bib_files(c(other, clash), out),
+    "different entries in different bib files: smith2021 \\(other.bib, clash"
+  )
+
+  expect_error(
+    combine_bib_files(c(other, file.path(dir, "nowhere.bib")), out),
+    "bib file not found: .*nowhere.bib"
+  )
+  expect_error(combine_bib_files(c(empty, other), other), "must not be one of")
+})
