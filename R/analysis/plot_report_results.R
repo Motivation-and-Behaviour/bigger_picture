@@ -114,7 +114,11 @@ plot_report_forests <- function(table, by, ...) {
   values <- table[[by]]
   parts <- split(
     table,
-    if (is.factor(values)) droplevels(values) else factor(values, unique(values))
+    if (is.factor(values)) {
+      droplevels(values)
+    } else {
+      factor(values, unique(values))
+    }
   )
   Filter(
     Negate(is.null),

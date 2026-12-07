@@ -101,7 +101,9 @@ summarise_report_results <- function(
     "note",
     "status"
   )
-  primary <- results[results$model_name %in% c("tier1_total", "tier2_content"), ]
+  primary <- results[
+    results$model_name %in% c("tier1_total", "tier2_content"),
+  ]
   at <- function(levels) {
     out <- label(primary[primary$level %in% levels, ])
     out[intersect(shown, names(out))]
@@ -119,7 +121,10 @@ summarise_report_results <- function(
     "contrast_high",
     "status"
   )]
-  names(beside)[5:8] <- paste0("unadjusted_", c("estimate", "low", "high", "status"))
+  names(beside)[5:8] <- paste0(
+    "unadjusted_",
+    c("estimate", "low", "high", "status")
+  )
   adjusted <- label(dplyr::left_join(adjusted, beside, by = key))
   predictions <- at("L0")
   predictions <- predictions[!is.na(predictions$hypothesis), ]
@@ -386,7 +391,12 @@ summarise_report_moderation <- function(
     stage$contrast_low <- hours * stage$ci_low
     stage$contrast_high <- hours * stage$ci_high
     stage <- stage[
-      order(stage$family_label, stage$outcome_label, stage$measure, stage$stage),
+      order(
+        stage$family_label,
+        stage$outcome_label,
+        stage$measure,
+        stage$stage
+      ),
       c(
         "measure",
         "family_label",
@@ -726,9 +736,15 @@ summarise_report_robustness <- function(
   }
   controls <- results[results$model_name %in% "negative_controls", ]
   if (nrow(controls) > 0) {
-    schema <- dataschema$label[match(controls$outcome, dataschema$variable_name)]
+    schema <- dataschema$label[match(
+      controls$outcome,
+      dataschema$variable_name
+    )]
     controls$control <- ifelse(is.na(schema), controls$outcome, schema)
-    controls$measure <- label_report_measure(controls$exposure, exposure_registry)
+    controls$measure <- label_report_measure(
+      controls$exposure,
+      exposure_registry
+    )
     controls <- controls[
       order(controls$outcome, controls$exposure),
       c(

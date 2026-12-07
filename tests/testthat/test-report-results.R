@@ -81,13 +81,21 @@ test_that("rows are named and put in a report's reading order", {
   # first among the measures; a family's own row before its outcomes'.
   expect_equal(
     as.character(out$measure),
-    c("Watching (television and video)", "Total screen time", "st_new", "Gaming")
+    c(
+      "Watching (television and video)",
+      "Total screen time",
+      "st_new",
+      "Gaming"
+    )
   )
   expect_equal(
     as.character(out$family_label),
     c("Learning", "Learning", "Learning", "Wellbeing")
   )
-  expect_equal(as.character(out$outcome_label), c("Literacy", "Numeracy", NA, "Mood"))
+  expect_equal(
+    as.character(out$outcome_label),
+    c("Literacy", "Numeracy", NA, "Mood")
+  )
   expect_equal(levels(out$family_label), c("Learning", "Wellbeing"))
   expect_equal(levels(out$measure)[1], "Total screen time")
   expect_equal(nrow(label_report_rows(NULL, results_registry())), 0)
@@ -335,7 +343,13 @@ test_that("moderation and the strands over time are set side by side", {
       term = "per year of age within units"
     ),
     result_row("year_trend", "st_watch", "L0", "wellbeing"),
-    result_row("longitudinal_lagged", "st_watch", "L0", "wellbeing", lag_years = 2),
+    result_row(
+      "longitudinal_lagged",
+      "st_watch",
+      "L0",
+      "wellbeing",
+      lag_years = 2
+    ),
     result_row(
       "longitudinal_within",
       "st_watch",
@@ -444,7 +458,10 @@ test_that("the figures are drawn from the tables, or not at all", {
   expect_null(plot_report_forest(NULL, row = "measure"))
   each <- plot_report_forests(table, by = "family_label", row = "measure")
   expect_named(each, c("Learning", "Wellbeing"))
-  expect_equal(length(plot_report_forests(table[2, ], "family_label", row = "measure")), 0)
+  expect_equal(
+    length(plot_report_forests(table[2, ], "family_label", row = "measure")),
+    0
+  )
 
   curves <- tibble::tibble(
     measure = factor("Gaming"),
