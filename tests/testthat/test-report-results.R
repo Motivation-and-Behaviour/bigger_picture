@@ -112,7 +112,16 @@ test_that("the main results are cut into the tables a report shows", {
       prediction = "negative",
       prediction_supported = TRUE
     ),
-    result_row("tier1_total", "total_screen", "L1", "learning", "literacy"),
+    result_row(
+      "tier1_total",
+      "total_screen",
+      "L1",
+      "learning",
+      "literacy",
+      tau_dataset = 0.02,
+      pi_low = -0.09,
+      pi_high = 0.01
+    ),
     result_row("tier1_total", "total_screen", "L3", "learning", "literacy"),
     result_row("tier2_content", "st_watch", "L0", "wellbeing"),
     result_row("tier2_content", "st_watch", "L1", "wellbeing", "mood"),
@@ -134,6 +143,14 @@ test_that("the main results are cut into the tables a report shows", {
   expect_equal(nrow(out$specific), 2)
   expect_equal(out$rows$level, "L3")
   expect_setequal(out$families$model_name, c("tier1_total", "tier2_content"))
+  # The spread between datasets and the prediction interval are on the
+  # contrast too, and blank where a row has none.
+  spread <- out$specific[out$specific$exposure %in% "total_screen", ]
+  expect_equal(spread$contrast_tau, 0.06)
+  expect_equal(spread$contrast_pi_low, -0.27)
+  expect_equal(spread$contrast_pi_high, 0.03)
+  expect_equal(spread$df, 5)
+  expect_true(all(is.na(out$families$contrast_tau)))
   # The adjusted estimate sits beside the one it adjusts.
   expect_equal(out$adjusted$contrast_estimate, -0.05)
   expect_equal(out$adjusted$unadjusted_estimate, -0.12)
@@ -279,7 +296,9 @@ test_that("a result holds where the sign and the side of the smallest effect do"
       main_ci_low = main - 0.01,
       main_ci_high = main + 0.01,
       main_status = "pooled",
-      shift = estimate - main,
+      # In the main estimate's standard errors, as `compare_sensitivity()`
+      # gives it: not a difference on the contrast.
+      shift = (estimate - main) / 0.005,
       same_sign = sign(estimate) == sign(main)
     )
   }
@@ -320,7 +339,11 @@ test_that("a result holds where the sign and the side of the smallest effect do"
   expect_equal(out$summary$variants_hold, 1L)
   expect_equal(out$summary$variants_differ, 2L)
   expect_match(out$summary$differing, "Top band scored higher")
+  # The largest move is in SD on the contrast, whatever `shift` holds.
   expect_equal(out$summary$largest_shift, 0.18)
+  moves <- stats::setNames(out$variants$move, out$variants$model_name)
+  expect_equal(moves[["sens_top_band"]], 0.09)
+  expect_equal(moves[["sens_unweighted"]], -0.03)
   expect_equal(out$summary$main_contrast_estimate, -0.12)
   # For a figure, the main estimate is a row of its own, first.
   expect_equal(nrow(out$compared), 5)
@@ -411,6 +434,7 @@ test_that("moderation and the strands over time are set side by side", {
     tree_level = "L0",
     family = "wellbeing",
     node = NA_character_,
+    k_datasets = 14L,
     first_year = 1998,
     last_year = 2022,
     k_within = 2L,
@@ -425,6 +449,8 @@ test_that("moderation and the strands over time are set side by side", {
     results_exposures()
   )
   expect_equal(time$year$first_year, 1998)
+  # The number of datasets is the trend table's, not the results row's.
+  expect_equal(time$year$k_datasets, 14L)
   expect_equal(time$year$within_per_decade, 0.01)
   # The three longitudinal models in one row.
   expect_equal(nrow(time$longitudinal), 1)

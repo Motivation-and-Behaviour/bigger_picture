@@ -51,6 +51,16 @@ label_report_rows <- function(table, outcome_registry, exposure_registry) {
 #' @param results From `assemble_results()`.
 #' @param outcome_registry The outcome registry.
 #' @param exposure_registry The exposure registry.
+#' Beside each estimate the tables keep what a statistical reader asks
+#' for: the robust degrees of freedom, the number of comparisons its
+#' q-value carries (`k_total`), and for a specific outcome the spread of
+#' the association between datasets (`contrast_tau`, an SD) and its 95%
+#' prediction interval (`contrast_pi_low`, `contrast_pi_high`), all on the
+#' same contrast. A family is a plain average of its specific outcomes, so
+#' it has no spread of its own: it carries how many specific outcomes it
+#' averages (`k_nodes`), how many of those have too few studies to say
+#' (`k_nodes_thin`) and the test that they are equal (`nodes_differ_p`).
+#'
 #' @return A list of tibbles:
 #'   - `families`: one row per screen measure and outcome family (L0);
 #'   - `specific`: one row per screen measure and specific outcome (L1);
@@ -88,8 +98,16 @@ summarise_report_results <- function(
     "contrast_estimate",
     "contrast_low",
     "contrast_high",
+    "df",
     "p",
     "q",
+    "k_total",
+    "contrast_tau",
+    "contrast_pi_low",
+    "contrast_pi_high",
+    "k_nodes",
+    "k_nodes_thin",
+    "nodes_differ_p",
     "rating_label",
     "finding",
     "analysis_class",
@@ -101,6 +119,26 @@ summarise_report_results <- function(
     "note",
     "status"
   )
+  # The spread between datasets and the prediction interval, on the
+  # contrast the estimates are shown on.
+  hours <- 3
+  on_contrast <- c(
+    contrast_tau = "tau_dataset",
+    contrast_pi_low = "pi_low",
+    contrast_pi_high = "pi_high"
+  )
+  for (column in names(on_contrast)) {
+    source <- on_contrast[[column]]
+    results[[column]] <- if (source %in% names(results)) {
+      ifelse(
+        is.na(results$contrast_estimate),
+        NA_real_,
+        hours * results[[source]]
+      )
+    } else {
+      rep(NA_real_, nrow(results))
+    }
+  }
   primary <- results[
     results$model_name %in% c("tier1_total", "tier2_content"),
   ]
@@ -541,6 +579,10 @@ summarise_report_time <- function(
   if (nrow(year) > 0) {
     described <- trend
     described$level <- described$tree_level
+    # A trend's row of the results table carries no count of datasets;
+    # the trend table does.
+    counted <- intersect("k_datasets", names(described))
+    year <- year[setdiff(names(year), counted)]
     year <- dplyr::left_join(
       year,
       described[c(
@@ -548,6 +590,7 @@ summarise_report_time <- function(
         "level",
         "family",
         "node",
+        counted,
         "first_year",
         "last_year",
         "k_within",
@@ -656,9 +699,11 @@ summarise_report_time <- function(
 #' @param exposure_registry The exposure registry.
 #' @param dataschema The dataschema, for the negative controls' labels.
 #' @param settings Settings with `smallest_effect_per_hour`.
-#' @return A list of tibbles: `variants`; `compared`, the same with the
-#'   main estimate as a row of its own, for a figure; `summary`;
-#'   `leave_one_out`; and `negative_controls`.
+#' @return A list of tibbles: `variants`, with `move`, the sensitivity
+#'   estimate less the main one on the contrast of 1 against 4 hours a
+#'   day; `compared`, the same with the main estimate as a row of its own,
+#'   for a figure; `summary`, whose `largest_shift` is the largest such
+#'   move in SD; `leave_one_out`; and `negative_controls`.
 summarise_report_robustness <- function(
   comparison,
   leave_one_out,
@@ -699,6 +744,9 @@ summarise_report_robustness <- function(
   variants$main_contrast_estimate <- hours * variants$main_estimate
   variants$main_contrast_low <- hours * variants$main_ci_low
   variants$main_contrast_high <- hours * variants$main_ci_high
+  # How far the estimate moves, on the contrast. `shift` is the same move
+  # in the main estimate's standard errors and is not on this scale.
+  variants$move <- variants$contrast_estimate - variants$main_contrast_estimate
   variants$what <- model_spec$notes[match(
     variants$model_name,
     model_spec$model_name
@@ -712,7 +760,7 @@ summarise_report_robustness <- function(
     variants_differ = sum(.data$holds %in% FALSE),
     differing = paste(.data$variant[.data$holds %in% FALSE], collapse = "; "),
     largest_shift = if (any(.data$both_pooled)) {
-      hours * max(abs(.data$shift[.data$both_pooled]), na.rm = TRUE)
+      max(abs(.data$move[.data$both_pooled]), na.rm = TRUE)
     } else {
       NA_real_
     },
