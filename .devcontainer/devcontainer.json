@@ -14,6 +14,6 @@
   ],
   "workspaceMount": "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind,consistency=cached",
   "workspaceFolder": "${localWorkspaceFolder}",
-  "postCreateCommand": "sudo chown -R $(id -un):$(id -gn) $HOME/.claude $HOME/.gh",
+  "postCreateCommand": "sudo chown -R $(id -un):$(id -gn) $HOME/.claude $HOME/.gh && npx -y playwright install-deps chromium",
   "shutdownAction": "none"
 }
